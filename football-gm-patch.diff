@@ -1,0 +1,2795 @@
+diff -ruN old/src/common/collegeSummary.ts new/src/common/collegeSummary.ts
+--- old/src/common/collegeSummary.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/common/collegeSummary.ts	2026-12-16 23:20:28.596540011 +0000
+@@ -0,0 +1,50 @@
++import type { CollegeSeasonLine } from "./types.ts";
++
++// Short text for a prospect's college production, by position.
++const summarize = (pos: string, s: Record<string, number>) => {
++	const g = (k: string) => (s[k] ?? 0).toLocaleString("en-US");
++	switch (pos) {
++		case "QB":
++			return `${g("pssYds")} yds, ${g("pssTD")} TD, ${g("pssInt")} INT`;
++		case "RB":
++			return `${g("rusYds")} rush yds, ${g("rusTD")} TD`;
++		case "WR":
++		case "TE":
++			return `${g("rec")} rec, ${g("recYds")} yds, ${g("recTD")} TD`;
++		case "DL":
++		case "LB":
++			return `${g("tck")} tkl, ${s.sk ?? 0} sk`;
++		case "CB":
++		case "S":
++			return `${g("tck")} tkl, ${g("int")} INT`;
++		case "K":
++			return `${g("fgm")}/${g("fga")} FG`;
++		case "P":
++			return `${g("pnt")} punts`;
++		default:
++			return `${g("gp")} G`;
++	}
++};
++
++const sumStats = (lines: CollegeSeasonLine[]) => {
++	const total: Record<string, number> = {};
++	for (const line of lines) {
++		for (const [k, v] of Object.entries(line.stats)) {
++			total[k] = (total[k] ?? 0) + v;
++		}
++	}
++	return total;
++};
++
++// Last season and all-time college lines for the draft screen. Prospects with no school have none.
++export const collegeSummaryText = (pos: string, lines: CollegeSeasonLine[] | undefined) => {
++	if (!lines || lines.length === 0) {
++		return { last: "", career: "" };
++	}
++	const sorted = [...lines].sort((a, b) => a.season - b.season);
++	const last = sorted.at(-1)!;
++	return {
++		last: `${last.school} ${last.season}: ${summarize(pos, last.stats)}`,
++		career: `Career: ${summarize(pos, sumStats(sorted))}`,
++	};
++};
+diff -ruN old/src/common/constants.football.ts new/src/common/constants.football.ts
+--- old/src/common/constants.football.ts	2026-12-16 23:20:28.604448629 +0000
++++ new/src/common/constants.football.ts	2026-12-16 23:20:28.601771965 +0000
+@@ -86,6 +86,14 @@
+ 			cutoff: 0.63,
+ 		},
+ 	},
++	returning: {
++		ratings: ["spd", "elu", "hnd"],
++		weights: [1, 1, 0.5],
++		skill: {
++			label: "KR",
++			cutoff: 0.7,
++		},
++	},
+ 	runStopping: {
+ 		ratings: ["hgt", "stre", "spd", "rns", "tck"],
+ 		weights: [0.5, 1, 0.5, 1, 0.4],
+diff -ruN old/src/common/defaultGameAttributes.ts new/src/common/defaultGameAttributes.ts
+--- old/src/common/defaultGameAttributes.ts	2026-12-16 23:20:28.613119980 +0000
++++ new/src/common/defaultGameAttributes.ts	2026-12-16 23:20:28.610251793 +0000
+@@ -531,6 +531,14 @@
+ 	brotherRate: 0.02,
+ 	forceRetireAge: 0,
+ 	forceRetireSeasons: 0,
++	unretireChance: 0.001,
++	nationalTvThursday: "thursday",
++	benchLeadPoints: "25",
++	leagueMeetingPending: undefined,
++	leagueMeetingLastKinds: [],
++	leagueMeetings: true,
++	unretireMinAge: 30,
++	unretireMaxAge: 38,
+ 	minRetireAge: 26,
+ 	groupScheduleSeries: false,
+ 
+diff -ruN old/src/common/getCols.ts new/src/common/getCols.ts
+--- old/src/common/getCols.ts	2026-12-16 23:20:28.639806666 +0000
++++ new/src/common/getCols.ts	2026-12-16 23:20:28.637195267 +0000
+@@ -3588,6 +3588,14 @@
+ 		sortType: "number",
+ 	},
+ 	Team: {},
++	"Points Scored": {
++		sortSequence: ["desc", "asc"],
++		sortType: "number",
++	},
++	"Points Allowed": {
++		sortSequence: ["asc", "desc"],
++		sortType: "number",
++	},
+ 	"Team Rating": {
+ 		sortSequence: ["desc", "asc"],
+ 		sortType: "number",
+diff -ruN old/src/common/types.ts new/src/common/types.ts
+--- old/src/common/types.ts	2026-12-16 23:20:28.689711381 +0000
++++ new/src/common/types.ts	2026-12-16 23:20:28.685849012 +0000
+@@ -413,6 +413,7 @@
+ 		sPts?: number;
+ 	};
+ 	neutralSite?: boolean;
++	nationalTv?: "TNF" | "FNF" | "SNF" | "MNF"; // Football only
+ 	note?: string;
+ 	noteBool?: 1; // Keep in sync with note - for indexing
+ 	numGamesToWinSeries?: number;
+@@ -650,6 +651,14 @@
+ 	fantasyPoints?: "standard" | "ppr" | "halfPpr";
+ 	forceRetireAge: number;
+ 	forceRetireSeasons: number;
++	nationalTvThursday: "thursday" | "friday" | "off";
++	benchLeadPoints: "0" | "20" | "25" | "30";
++	leagueMeetingPending: LeagueMeetingPending | undefined;
++	leagueMeetingLastKinds: LeagueMeetingKind[];
++	leagueMeetings: boolean;
++	unretireChance: number;
++	unretireMinAge: number;
++	unretireMaxAge: number;
+ 	foulsNeededToFoulOut: number;
+ 	foulsUntilBonus: [number, number, number];
+ 	foulRateFactor: number;
+@@ -1075,6 +1084,7 @@
+ 		finals?: boolean;
+ 		forceWin?: number; // Number of iterations - defined means result was forced
+ 		gid: number;
++		nationalTv?: "TNF" | "FNF" | "SNF" | "MNF";
+ 		numPeriods?: number;
+ 		overtimes?: number;
+ 		teams: [LocalStateUIGameTeam, LocalStateUIGameTeam];
+@@ -1252,6 +1262,13 @@
+ 	locked?: boolean;
+ };
+ 
++// One college season for a draft prospect. stats holds the season totals, keyed like the football stats tables.
++export type CollegeSeasonLine = {
++	season: number;
++	school: string;
++	stats: Record<string, number>;
++};
++
+ export type PlayerWithoutKey<PlayerRatings = MinimalPlayerRatings> = {
+ 	awards: PlayerAward[];
+ 	born: {
+@@ -1260,6 +1277,9 @@
+ 	};
+ 	college: string;
+ 
++	// College stats for draft prospects (football). Undefined for everyone else.
++	collegeStats?: CollegeSeasonLine[];
++
+ 	// What the player is asking for. Defined for free agents, draft prospects, and players on a team who need a new contract (unsigned draft picks, or expiring contracts while re-signing).
+ 	contractDemand?: FlatContractInfo & {
+ 		temp?: true; // Used only during league creation, to mark demands that need to be normalized
+@@ -2133,6 +2153,7 @@
+ 	forceWin?: number | "tie"; // either awayTid or homeTid, if defined
+ 	finals?: boolean; // Used for easily checking neutralSite "finals" setting
+ 	day: number; // In the playoffs the values are kind of weird
++	nationalTv?: "TNF" | "FNF" | "SNF" | "MNF"; // Football only: national TV games
+ };
+ 
+ export type ScheduleGame = ScheduleGameWithoutKey & {
+@@ -2736,3 +2757,43 @@
+ };
+ 
+ export type TeamNum = 0 | 1;
++
++export type LeagueMeetingKind =
++	| "salaryCapUp"
++	| "salaryCapDown"
++	| "maxContractUp"
++	| "maxContractDown"
++	| "minContractUp"
++	| "playoffBestOf3"
++	| "draftRoundsDown"
++	| "rosterSizeUp"
++	| "rosterSizeDown"
++	| "hardCap"
++	| "softCap"
++	| "contractLength4"
++	| "tradeDeadlineEarly"
++	| "tradeDeadlineLate";
++
++export type LeagueMeetingProposal = {
++	kind: LeagueMeetingKind;
++	title: string;
++	description: string;
++	aiSupport: {
++		contenders: number;
++		rebuilders: number;
++	};
++};
++
++export type LeagueMeetingPending = {
++	proposals: LeagueMeetingProposal[];
++};
++
++export type LeagueMeetingResult = {
++	kind: LeagueMeetingKind;
++	title: string;
++	agree: number;
++	disagree: number;
++	passed: boolean;
++};
++
++
+diff -ruN old/src/ui/components/PlayerNameLabels.tsx new/src/ui/components/PlayerNameLabels.tsx
+--- old/src/ui/components/PlayerNameLabels.tsx	2026-12-16 23:20:28.779330250 +0000
++++ new/src/ui/components/PlayerNameLabels.tsx	2026-12-16 23:20:28.776631550 +0000
+@@ -29,6 +29,7 @@
+ 	season?: number;
+ 
+ 	skills?: string[];
++	streak?: "hot" | "cold";
+ 	style?: {
+ 		[key: string]: string;
+ 	};
+@@ -183,6 +184,7 @@
+ 		jerseyNumber,
+ 		neverShowCountry,
+ 		pid,
++		streak,
+ 		pos,
+ 		season,
+ 		skills,
+@@ -279,6 +281,11 @@
+ 				name
+ 			)}
+ 			<InjuryIcon injury={injury} />
++			{streak === "hot" ? (
++				<span className="ms-1" title="Hot streak">🔥</span>
++			) : streak === "cold" ? (
++				<span className="ms-1" title="Cold streak">❄️</span>
++			) : null}
+ 			<SkillsBlock
+ 				skills={skills}
+ 				numSkillsBeforeTruncate={numSkillsBeforeTruncate}
+diff -ruN old/src/ui/components/ScoreBox/index.tsx new/src/ui/components/ScoreBox/index.tsx
+--- old/src/ui/components/ScoreBox/index.tsx	2026-12-16 23:20:28.802755262 +0000
++++ new/src/ui/components/ScoreBox/index.tsx	2026-12-16 23:20:28.800057545 +0000
+@@ -129,6 +129,7 @@
+ 		className?: string;
+ 		game: {
+ 			finals?: boolean;
++			nationalTv?: "TNF" | "FNF" | "SNF" | "MNF";
+ 			forceWin?: number;
+ 			gid: number;
+ 			neutralSite?: boolean;
+@@ -244,6 +245,22 @@
+ 						actions.length > 0 ? "border-end-0" : undefined,
+ 					)}
+ 				>
++					{game.nationalTv && !tradeDeadline ? (
++						<div
++							className="px-1 text-danger fw-bold text-nowrap"
++							style={{ fontSize: "0.65rem", lineHeight: 1.2 }}
++							title={
++								{
++									TNF: "Thursday Night Football",
++									FNF: "Friday Night Football",
++									SNF: "Sunday Night Football",
++									MNF: "Monday Night Football",
++								}[game.nationalTv]
++							}
++						>
++							{game.nationalTv}
++						</div>
++					) : null}
+ 					{tradeDeadline ? (
+ 						<div
+ 							className={`${
+diff -ruN old/src/ui/util/LiveGamePlayback.football.tsx new/src/ui/util/LiveGamePlayback.football.tsx
+--- old/src/ui/util/LiveGamePlayback.football.tsx	2026-12-16 23:20:28.843885443 +0000
++++ new/src/ui/util/LiveGamePlayback.football.tsx	2026-12-16 23:20:28.840943701 +0000
+@@ -486,6 +486,8 @@
+ 		} remaining)${event.toStopClock ? " to stop the clock" : ""}`;
+ 	} else if (event.type === "twoMinuteWarning") {
+ 		text = "Two minute warning";
++	} else if (event.type === "coinToss") {
++		text = `won the coin toss and elected to ${event.choice}`;
+ 	} else if (event.type === "kneel") {
+ 		text = `${event.names[0]} kneels`;
+ 	} else if (event.type === "flag") {
+@@ -1130,6 +1132,14 @@
+ 				text,
+ 				textOnly: true,
+ 			};
++		} else if (e.type === "coinToss") {
++			// Its own line before the first play, like the quarter start line
++			boxScore.time = formatClock(e.clock);
++			entry = {
++				t: undefined,
++				text: `${boxScore.teams[e.t].abbrev} won the coin toss and elected to ${e.choice}.`,
++				textOnly: true,
++			};
+ 		} else if (e.type === "timeouts") {
+ 			boxScore.teams[0].timeouts = e.timeouts[0];
+ 			boxScore.teams[1].timeouts = e.timeouts[1];
+diff -ruN old/src/ui/util/frivolities.ts new/src/ui/util/frivolities.ts
+--- old/src/ui/util/frivolities.ts	2026-12-16 23:20:28.869493335 +0000
++++ new/src/ui/util/frivolities.ts	2026-12-16 23:20:28.866855182 +0000
+@@ -89,6 +89,31 @@
+ 			description: "The greatest seasons of all time.",
+ 		},
+ 		{
++			urlParts: ["teams", "best_offense"],
++			name: "Best Offenses",
++			description: "The highest-scoring team seasons of all time.",
++		},
++		{
++			urlParts: ["teams", "best_defense"],
++			name: "Best Defenses",
++			description: "The fewest points allowed in a season, all time.",
++		},
++		{
++			urlParts: ["games", "best"],
++			name: "Best Games",
++			description: "The highest-scoring games of all time.",
++		},
++		{
++			urlParts: ["games", "playoffs"],
++			name: "Best Playoff Games",
++			description: "The highest-scoring playoff games of all time.",
++		},
++		{
++			urlParts: ["games", "comebacks"],
++			name: "Biggest Comebacks",
++			description: "Winners who came back from the largest deficits.",
++		},
++		{
+ 			urlParts: ["teams", "worst"],
+ 			name: "Worst Teams",
+ 			description: "The worst seasons of all time.",
+diff -ruN old/src/ui/util/routeInfos.ts new/src/ui/util/routeInfos.ts
+--- old/src/ui/util/routeInfos.ts	2026-12-16 23:20:28.902561529 +0000
++++ new/src/ui/util/routeInfos.ts	2026-12-16 23:20:28.899915842 +0000
+@@ -157,6 +157,7 @@
+ 	"/l/:lid/frivolities/draft_position": "frivolitiesDraftPosition",
+ 	"/l/:lid/frivolities/jersey_numbers": "frivolitiesJerseyNumbers",
+ 	"/l/:lid/frivolities/teams/:type": "frivolitiesTeamSeasons",
++	"/l/:lid/frivolities/games/:type": "frivolitiesGames",
+ 	"/l/:lid/frivolities/trades/:type": "frivolitiesTrades",
+ 	"/l/:lid/frivolities/trades/:type/:team": "frivolitiesTrades",
+ 	"/l/:lid/frivolities/most/:type": "most",
+@@ -208,6 +209,7 @@
+ 	"/l/:lid/season_preview/:season": "seasonPreview",
+ 	"/l/:lid/auto_expand": "autoExpand",
+ 	"/l/:lid/auto_relocate": "autoRelocate",
++	"/l/:lid/league_meeting": "leagueMeeting",
+ 	"/l/:lid/compare_players": "comparePlayers",
+ 	"/l/:lid/compare_players/:info": "comparePlayers",
+ 	"/l/:lid/advanced_player_search": "advancedPlayerSearch",
+diff -ruN old/src/ui/views/DailySchedule.tsx new/src/ui/views/DailySchedule.tsx
+--- old/src/ui/views/DailySchedule.tsx	2026-12-16 23:20:28.941662171 +0000
++++ new/src/ui/views/DailySchedule.tsx	2026-12-16 23:20:28.938969901 +0000
+@@ -170,6 +170,7 @@
+ 												game={{
+ 													// Leave out forceTie, since ScoreBox wants the value for finished games
+ 													finals: game.finals,
++													nationalTv: game.nationalTv,
+ 													gid: game.gid,
+ 													season: game.season,
+ 													teams: game.teams,
+diff -ruN old/src/ui/views/Draft/index.tsx new/src/ui/views/Draft/index.tsx
+--- old/src/ui/views/Draft/index.tsx	2026-12-16 23:20:28.958167323 +0000
++++ new/src/ui/views/Draft/index.tsx	2026-12-16 23:20:28.955522146 +0000
+@@ -42,6 +42,7 @@
+ 	drafted,
+ 	expansionDraftFilteredTeamsMessage,
+ 	fantasyDraft,
++	mockDraft,
+ 	stats,
+ 	teamsByTid,
+ 	undrafted,
+@@ -149,7 +150,7 @@
+ 	const sortableRows = editDraftOrder && canEditDraftOrder;
+ 
+ 	const colsUndrafted = getCols(
+-		["#", "Name", "Pos", "Age", "Ovr", "Pot", "Draft"],
++		["#", "Name", "Pos", "Age", "Ovr", "Pot", "College", "Draft"],
+ 		{
+ 			Name: {
+ 				width: "100%",
+@@ -169,7 +170,19 @@
+ 		colsUndrafted.splice(3, 0, ...getCols(["Team"]));
+ 	}
+ 
+-	const rowsUndrafted: DataTableRow<"player">[] = undrafted.map((p) => {
++	// Shows a prospect's last college season, with career totals underneath
++const wrappedCollegeCell = (last: string, career: string) => ({
++	value: last,
++	display: (
++		<div className="small">
++			<div>{last}</div>
++			<div className="text-body-secondary">{career}</div>
++		</div>
++	),
++	sortValue: last,
++});
++
++const rowsUndrafted: DataTableRow<"player">[] = undrafted.map((p) => {
+ 		const data: DataTableRow["data"] = [
+ 			p.rank,
+ 			wrappedPlayerNameLabels({
+@@ -185,6 +198,11 @@
+ 			p.age,
+ 			!challengeNoRatings ? p.ratings.ovr : null,
+ 			!challengeNoRatings ? p.ratings.pot : null,
++			p.college.last
++				? wrappedCollegeCell(p.college.last, p.college.career)
++				: p.school
++					? ""
++					: "No college",
+ 			spectator
+ 				? null
+ 				: wrappedActionCell(
+@@ -511,6 +529,56 @@
+ 				<RosterComposition className="mb-3" players={userPlayers} />
+ 			</div>
+ 
++			{mockDraft.length > 0 ? (
++				<div className="mb-3">
++					<h2>Mock Draft</h2>
++					<p className="text-body-secondary">
++						Projected next {mockDraft.length} picks from the remaining board.
++						It updates after every pick.
++					</p>
++					<div className="table-responsive">
++						<table className="table table-sm table-striped">
++							<thead>
++								<tr>
++									<th>Pick</th>
++									<th>Team</th>
++									<th>Most likely</th>
++									<th>Also considered</th>
++								</tr>
++							</thead>
++							<tbody>
++								{mockDraft.map((mp) => {
++									const [first, ...rest] = mp.candidates;
++									return (
++										<tr key={`${mp.round}-${mp.pick}`}>
++											<td>
++												R{mp.round}, #{mp.pick}
++											</td>
++											<td>{teamsByTid[mp.tid]?.abbrev}</td>
++											<td>
++												{first ? (
++													<>
++														<a href={helpers.leagueUrl(["player", first.pid])}>
++															{first.name}
++														</a>{" "}
++														({first.pos}) {Math.round(first.prob * 100)}%
++													</>
++												) : null}
++											</td>
++											<td>
++												{rest
++													.map((c) => `${c.name} (${c.pos}) ${Math.round(c.prob * 100)}%`)
++													.join(", ")}
++											</td>
++										</tr>
++									);
++								})}
++							</tbody>
++						</table>
++					</div>
++				</div>
++			) : null}
++
+ 			{undrafted.length > 1 ? (
+ 				<div className="mb-3">
+ 					<a
+diff -ruN old/src/ui/views/FrivolitiesGames.tsx new/src/ui/views/FrivolitiesGames.tsx
+--- old/src/ui/views/FrivolitiesGames.tsx	1970-01-01 00:00:00.000000000 +0000
++++ new/src/ui/views/FrivolitiesGames.tsx	2026-12-16 23:20:28.977912434 +0000
+@@ -0,0 +1,55 @@
++import useTitleBar from "../hooks/useTitleBar.tsx";
++import type { View } from "../../common/types.ts";
++import { frivolitiesMenu } from "../util/frivolities.ts";
++
++const TITLES = {
++	best: "Best Games",
++	playoffs: "Best Playoff Games",
++	comebacks: "Biggest Comebacks",
++} as const;
++
++const FrivolitiesGames = ({ type, rows }: View<"frivolitiesGames">) => {
++	useTitleBar({ title: TITLES[type], customMenu: frivolitiesMenu });
++
++	if (rows.length === 0) {
++		return (
++			<p>
++				No games to show yet. Comebacks need saved quarter scores, which come from games played in this version.
++			</p>
++		);
++	}
++
++	return (
++		<div className="table-responsive">
++			<table className="table table-sm table-striped">
++				<thead>
++					<tr>
++						<th>#</th>
++						<th>Season</th>
++						<th>Winner</th>
++						<th>Loser</th>
++						<th>Score</th>
++						<th>{type === "comebacks" ? "Deficit overcome" : "Total points"}</th>
++					</tr>
++				</thead>
++				<tbody>
++					{rows.map((r, i) => (
++						<tr key={r.gid}>
++							<td>{i + 1}</td>
++							<td>
++								{r.season}
++								{r.playoffs ? " (playoffs)" : ""}
++							</td>
++							<td>{r.winner}</td>
++							<td>{r.loser}</td>
++							<td>{r.score}</td>
++							<td>{r.value}</td>
++						</tr>
++					))}
++				</tbody>
++			</table>
++		</div>
++	);
++};
++
++export default FrivolitiesGames;
+diff -ruN old/src/ui/views/LeagueMeeting.tsx new/src/ui/views/LeagueMeeting.tsx
+--- old/src/ui/views/LeagueMeeting.tsx	1970-01-01 00:00:00.000000000 +0000
++++ new/src/ui/views/LeagueMeeting.tsx	2026-12-16 23:20:29.006449700 +0000
+@@ -0,0 +1,140 @@
++import { useState } from "react";
++import useTitleBar from "../hooks/useTitleBar.tsx";
++import type { View, LeagueMeetingResult } from "../../common/types.ts";
++import { toWorker } from "../util/toWorker.ts";
++
++const ResultBar = ({ result }: { result: LeagueMeetingResult }) => {
++	const total = result.agree + result.disagree;
++	const agreePct = total > 0 ? (result.agree / total) * 100 : 0;
++
++	return (
++		<div className="mb-4">
++			<div className="d-flex justify-content-between align-items-center mb-1">
++				<h3 className="h5 mb-0">{result.title}</h3>
++				<span
++					className={`badge ${result.passed ? "bg-success" : "bg-danger"}`}
++				>
++					{result.passed ? "Passed" : "Failed"}
++				</span>
++			</div>
++			<div
++				className="progress mb-1"
++				style={{ height: 14 }}
++				role="img"
++				aria-label={`${result.agree} agree, ${result.disagree} disagree`}
++			>
++				<div
++					className="progress-bar bg-success"
++					style={{ width: `${agreePct}%` }}
++				/>
++				<div
++					className="progress-bar bg-danger"
++					style={{ width: `${100 - agreePct}%` }}
++				/>
++			</div>
++			<div className="small text-body-secondary">
++				{result.agree} teams agreed, {result.disagree} disagreed
++			</div>
++		</div>
++	);
++};
++
++const LeagueMeeting = ({ proposals }: View<"leagueMeeting">) => {
++	useTitleBar({ title: "League Meeting" });
++
++	const [votes, setVotes] = useState<(boolean | null)[]>(() =>
++		proposals.map(() => null),
++	);
++	const [results, setResults] = useState<LeagueMeetingResult[] | undefined>(
++		undefined,
++	);
++	const [submitting, setSubmitting] = useState(false);
++
++	if (results !== undefined) {
++		const passedCount = results.filter((r) => r.passed).length;
++		return (
++			<>
++				<h2>League Meeting Results</h2>
++				<p>
++					{passedCount} of {results.length} proposals passed. Passed rules take
++					effect next season.
++				</p>
++				{results.map((result) => (
++					<ResultBar key={result.kind} result={result} />
++				))}
++			</>
++		);
++	}
++
++	if (proposals.length === 0) {
++		return <p>There is no league meeting right now.</p>;
++	}
++
++	const allVoted = votes.every((v) => v !== null);
++
++	return (
++		<>
++			<p>
++				Vote agree or disagree on each proposal before free agency opens. The
++				other owners vote too, and your vote counts as one. A proposal passes
++				only if more teams agree than disagree.
++			</p>
++			{proposals.map((proposal, i) => (
++				<div key={proposal.kind} className="card mb-3">
++					<div className="card-body">
++						<h3 className="h5">{proposal.title}</h3>
++						<p className="text-body-secondary">{proposal.description}</p>
++						<div className="btn-group" role="group">
++							<button
++								type="button"
++								className={`btn ${votes[i] === true ? "btn-success" : "btn-outline-success"}`}
++								onClick={() => {
++									setVotes((prev) =>
++										prev.map((v, idx) => (idx === i ? true : v)),
++									);
++								}}
++							>
++								Agree
++							</button>
++							<button
++								type="button"
++								className={`btn ${votes[i] === false ? "btn-danger" : "btn-outline-danger"}`}
++								onClick={() => {
++									setVotes((prev) =>
++										prev.map((v, idx) => (idx === i ? false : v)),
++									);
++								}}
++							>
++								Disagree
++							</button>
++						</div>
++					</div>
++				</div>
++			))}
++			<button
++				type="button"
++				className="btn btn-primary"
++				disabled={!allVoted || submitting}
++				onClick={async () => {
++					setSubmitting(true);
++					const result = await toWorker(
++						"main",
++						"leagueMeetingSubmit",
++						votes,
++					);
++					setResults(result);
++					setSubmitting(false);
++				}}
++			>
++				Submit votes
++			</button>
++			{!allVoted ? (
++				<p className="small text-body-secondary mt-2">
++					Vote on every proposal to continue.
++				</p>
++			) : null}
++		</>
++	);
++};
++
++export default LeagueMeeting;
+diff -ruN old/src/ui/views/Player/StatsTable.tsx new/src/ui/views/Player/StatsTable.tsx
+--- old/src/ui/views/Player/StatsTable.tsx	2026-12-16 23:20:29.046552675 +0000
++++ new/src/ui/views/Player/StatsTable.tsx	2026-12-16 23:20:29.043865225 +0000
+@@ -31,6 +31,7 @@
+ import { hasNonZeroStat } from "../../../common/statValue.ts";
+ import { useLocal } from "../../util/local.ts";
+ import CollapseArrow from "../../components/CollapseArrow.tsx";
++import type { CollegeSeasonLine } from "../../../common/types.ts";
+ 
+ const hasStats = (
+ 	careerStats: View<"player">["player"][
+@@ -92,6 +93,7 @@
+ export const StatsTable = ({
+ 	awardsBySeason,
+ 	careerStatsScaled,
++	college,
+ 	name,
+ 	onlyShowIf,
+ 	p,
+@@ -99,6 +101,7 @@
+ 	superCols,
+ 	leaders,
+ }: {
++	college: CollegeSeasonLine[];
+ 	awardsBySeason: Map<number, PlayerAward[]>;
+ 	careerStatsScaled:
+ 		| View<"player">["player"]["careerStatsScaled"][string]
+@@ -123,8 +126,13 @@
+ 	const hasPlayoffStats = hasStats(p.careerStatsPlayoffs, onlyShowIf);
+ 
+ 	// Show playoffs by default if that's all we have
+-	const [playoffs, setPlayoffs] = useState<boolean | "combined">(
+-		!hasRegularSeasonStats,
++	const hasCollege =
++		college.length > 0 &&
++		(onlyShowIf === undefined ||
++			onlyShowIf.some((stat) => college.some((l) => (l.stats[stat] ?? 0) > 0)));
++
++	const [playoffs, setPlayoffs] = useState<boolean | "combined" | "college">(
++		() => (hasRegularSeasonStats ? false : hasPlayoffStats ? true : "college"),
+ 	);
+ 
+ 	// If game sim means we switch from having no stats to having some stats, make sure we're showing what we have
+@@ -135,14 +143,36 @@
+ 		setPlayoffs(true);
+ 	}
+ 
+-	let playerStats = p.stats.filter((ps) => ps.playoffs === playoffs);
++	// College seasons, shaped like pro stat rows so the same columns work
++	const collegeSorted = [...college].sort((a, b) => a.season - b.season);
++	const collegeRows = collegeSorted.map((l) => ({
++		...l.stats,
++		season: l.season,
++		abbrev: l.school,
++		tid: -1,
++		playoffs: false,
++		hasTot: false,
++		isCollege: true,
++	})) as any[];
++	const collegeTotals: Record<string, number> = {};
++	for (const l of collegeSorted) {
++		for (const [k, v] of Object.entries(l.stats)) {
++			collegeTotals[k] = (collegeTotals[k] ?? 0) + v;
++		}
++	}
++
++	let playerStats: any[] =
++		playoffs === "college"
++			? collegeRows
++			: p.stats.filter((ps) => ps.playoffs === playoffs);
+ 
+ 	const rangeFooter = useRangeFooter(p.pid, playerStats);
+ 
+-	if (!hasRegularSeasonStats && !hasPlayoffStats) {
++	if (!hasRegularSeasonStats && !hasPlayoffStats && !hasCollege) {
+ 		return null;
+ 	}
+ 
++
+ 	const seasonType =
+ 		playoffs === "combined"
+ 			? "combined"
+@@ -150,12 +180,14 @@
+ 				? "playoffs"
+ 				: "regularSeason";
+ 
+-	const careerStats =
+-		playoffs === "combined"
+-			? p.careerStatsCombined
+-			: playoffs
+-				? p.careerStatsPlayoffs
+-				: p.careerStats;
++	const careerStats: any =
++		playoffs === "college"
++			? { ...collegeTotals, gp: collegeTotals.gp ?? 0 }
++			: playoffs === "combined"
++				? p.careerStatsCombined
++				: playoffs
++					? p.careerStatsPlayoffs
++					: p.careerStats;
+ 
+ 	const cols = getCols(
+ 		[
+@@ -234,7 +266,7 @@
+ 		// Rows after the career totals, which can be hidden
+ 		const extraRows: FooterRow[] = [];
+ 
+-		if (careerStatsScaled) {
++		if (careerStatsScaled && playoffs !== "college") {
+ 			extraRows.push(
+ 				getFooterRow(
+ 					spanningLabel(`${numGames} game avg`),
+@@ -245,7 +277,7 @@
+ 
+ 		// Totals for each team are redundant with the career totals if there is only one team
+ 		const careerStatsByTeam = p.careerStatsByTeam[seasonType];
+-		if (careerStatsByTeam.length > 1) {
++		if (playoffs !== "college" && careerStatsByTeam.length > 1) {
+ 			for (const team of careerStatsByTeam) {
+ 				extraRows.push(
+ 					getFooterRow(
+@@ -417,7 +449,9 @@
+ 						</>
+ 					),
+ 				},
+-				wrappedTeamAbbrevLink({
++				ps.isCollege
++					? { value: ps.abbrev, classNames: className }
++					: wrappedTeamAbbrevLink({
+ 					abbrev: ps.abbrev,
+ 					className,
+ 					season: ps.season,
+@@ -442,7 +476,9 @@
+ 	}
+ 
+ 	const showSelectSeasonRangeButton =
+-		rangeFooter.state.type === "closed" && !isBaseballFielding;
++		rangeFooter.state.type === "closed" &&
++		!isBaseballFielding &&
++		playoffs !== "college";
+ 
+ 	return (
+ 		<HideableSection
+@@ -506,6 +542,21 @@
+ 								</button>
+ 							</li>
+ 						) : null}
++						{hasCollege ? (
++							<li className="nav-item">
++								<button
++									className={clsx("nav-link", {
++										active: playoffs === "college",
++										"border-bottom": playoffs === "college",
++									})}
++									onClick={() => {
++										setPlayoffs("college");
++									}}
++								>
++									College
++								</button>
++							</li>
++						) : null}
+ 					</ul>
+ 				}
+ 			/>
+diff -ruN old/src/ui/views/Player/TopStuff.tsx new/src/ui/views/Player/TopStuff.tsx
+--- old/src/ui/views/Player/TopStuff.tsx	2026-12-16 23:20:29.052623251 +0000
++++ new/src/ui/views/Player/TopStuff.tsx	2026-12-16 23:20:29.050020887 +0000
+@@ -284,6 +284,7 @@
+ };
+ 
+ const TopStuff = ({
++	streak,
+ 	bestPos,
+ 	canChangeProgs,
+ 	currentSeason,
+@@ -302,6 +303,7 @@
+ 	willingToSign,
+ }: Pick<
+ 	View<"player">,
++	| "streak"
+ 	| "bestPos"
+ 	| "canChangeProgs"
+ 	| "draftStatus"
+@@ -411,6 +413,11 @@
+ 					className={injured ? undefined : "skills-alone"}
+ 					skills={skills}
+ 				/>
++				{streak === "hot" ? (
++					<span className="ms-1" title="Hot streak">🔥</span>
++				) : streak === "cold" ? (
++					<span className="ms-1" title="Cold streak">❄️</span>
++				) : null}
+ 				<WatchBlock
+ 					className="ms-2"
+ 					pid={player.pid}
+diff -ruN old/src/ui/views/Player/index.tsx new/src/ui/views/Player/index.tsx
+--- old/src/ui/views/Player/index.tsx	2026-12-16 23:20:29.059540086 +0000
++++ new/src/ui/views/Player/index.tsx	2026-12-16 23:20:29.056941574 +0000
+@@ -30,6 +30,8 @@
+ import { last, orderBy } from "../../../common/utils.ts";
+ 
+ const Player2 = ({
++	collegeStats,
++	streak,
+ 	bestPos,
+ 	canChangeProgs,
+ 	customMenu,
+@@ -113,6 +115,7 @@
+ 	return (
+ 		<>
+ 			<TopStuff
++				streak={streak}
+ 				bestPos={bestPos}
+ 				canChangeProgs={canChangeProgs}
+ 				currentSeason={currentSeason}
+@@ -132,6 +135,7 @@
+ 
+ 			{statTables.map(({ key, name, onlyShowIf, stats, superCols }) => (
+ 				<StatsTable
++					college={collegeStats}
+ 					awardsBySeason={awardsBySeason}
+ 					careerStatsScaled={player.careerStatsScaled[key]}
+ 					key={key}
+diff -ruN old/src/ui/views/PlayerGameLog.tsx new/src/ui/views/PlayerGameLog.tsx
+--- old/src/ui/views/PlayerGameLog.tsx	2026-12-16 23:20:29.068180558 +0000
++++ new/src/ui/views/PlayerGameLog.tsx	2026-12-16 23:20:29.065589999 +0000
+@@ -337,6 +337,7 @@
+ 	return (
+ 		<>
+ 			<TopStuff
++				streak={undefined}
+ 				bestPos={bestPos}
+ 				canChangeProgs={canChangeProgs}
+ 				currentSeason={currentSeason}
+diff -ruN old/src/ui/views/Roster/index.tsx new/src/ui/views/Roster/index.tsx
+--- old/src/ui/views/Roster/index.tsx	2026-12-16 23:20:29.086561340 +0000
++++ new/src/ui/views/Roster/index.tsx	2026-12-16 23:20:29.083811634 +0000
+@@ -289,6 +289,7 @@
+ 					jerseyNumber: p.stats.jerseyNumber,
+ 					season,
+ 					skills: p.ratings.skills,
++					streak: p.streak,
+ 					defaultWatch: p.watch,
+ 					firstName: p.firstName,
+ 					firstNameShort: p.firstNameShort,
+@@ -380,6 +381,7 @@
+ 		<>
+ 			<MoreLinks type="team" page="roster" tid={tid} season={season} />
+ 
++
+ 			<TopStuff
+ 				currentSeason={currentSeason}
+ 				editable={editable}
+diff -ruN old/src/ui/views/Schedule.tsx new/src/ui/views/Schedule.tsx
+--- old/src/ui/views/Schedule.tsx	2026-12-16 23:20:29.094338574 +0000
++++ new/src/ui/views/Schedule.tsx	2026-12-16 23:20:29.091709430 +0000
+@@ -154,6 +154,7 @@
+ 										game={{
+ 											// Leave out forceTie, since ScoreBox wants the value for finished games
+ 											finals: game.finals,
++											nationalTv: game.nationalTv,
+ 											gid: game.gid,
+ 											season: game.season,
+ 											teams: game.teams,
+diff -ruN old/src/ui/views/Settings/settings.tsx new/src/ui/views/Settings/settings.tsx
+--- old/src/ui/views/Settings/settings.tsx	2026-12-16 23:20:29.124302747 +0000
++++ new/src/ui/views/Settings/settings.tsx	2026-12-16 23:20:29.121622488 +0000
+@@ -1302,6 +1302,72 @@
+ 		},
+ 		{
+ 			category: "Events",
++			key: "nationalTvThursday",
++			name: "Thursday Night Football (Football GM)",
++			godModeRequired: "always",
++			type: "string",
++			values: [
++				{ key: "thursday", value: "Thursday Night (TNF)" },
++				{ key: "friday", value: "Friday Night (FNF)" },
++				{ key: "off", value: "Off" },
++			],
++			description:
++				"Each week, the best games get national TV slots: Sunday Night, Monday Night, and one Thursday or Friday game (Football GM only).",
++		},
++		{
++			category: "Events",
++			key: "leagueMeetings",
++			name: "League Meetings (Football GM)",
++			godModeRequired: "always",
++			type: "bool",
++			description:
++				"Before free agency, owners vote on rule changes like the salary cap and injury rates. Turn off to keep the rules as they are.",
++		},
++		{
++			category: "Events",
++			key: "benchLeadPoints",
++			name: "Bench Starters at Lead (Your Team, Football GM)",
++			godModeRequired: "always",
++			type: "string",
++			values: [
++				{ key: "0", value: "Off" },
++				{ key: "20", value: "20 points" },
++				{ key: "25", value: "25 points" },
++				{ key: "30", value: "30 points" },
++			],
++			description:
++				"When your team's lead reaches this many points, its starters sit and backups play, to avoid injuries. AI teams always use 25 points.",
++		},
++		{
++			category: "Events",
++			key: "unretireChance",
++			name: "Unretire Chance (Football GM)",
++			godModeRequired: "always",
++			type: "float",
++			decoration: "percent",
++			description:
++				"At the start of each regular season, each retired player who retired between the minimum and maximum ages below has this chance of coming out of retirement as a free agent. Set to 0 to disable.",
++		},
++		{
++			category: "Events",
++			key: "unretireMinAge",
++			name: "Unretire Minimum Retirement Age",
++			godModeRequired: "always",
++			type: "int",
++			description:
++				"Only players who retired at this age or older can come out of retirement (Football GM only).",
++		},
++		{
++			category: "Events",
++			key: "unretireMaxAge",
++			name: "Unretire Maximum Retirement Age",
++			godModeRequired: "always",
++			type: "int",
++			description:
++				"Only players who retired at this age or younger can come out of retirement (Football GM only).",
++		},
++		{
++			category: "Events",
+ 			key: "hofFactor",
+ 			name: "Hall of Fame Threshold Factor",
+ 			type: "float",
+diff -ruN old/src/ui/views/index.ts new/src/ui/views/index.ts
+--- old/src/ui/views/index.ts	2026-12-16 23:20:29.156273600 +0000
++++ new/src/ui/views/index.ts	2026-12-16 23:20:29.153669328 +0000
+@@ -116,3 +116,5 @@
+ export { default as UpcomingFreeAgents } from "./UpcomingFreeAgents.tsx";
+ export { default as Upgrade65 } from "./Upgrade65.tsx";
+ export { default as WatchList } from "./WatchList.tsx";
++export { default as LeagueMeeting } from "./LeagueMeeting.tsx";
++export { default as FrivolitiesGames } from "./FrivolitiesGames.tsx";
+diff -ruN old/src/worker/api/index.ts new/src/worker/api/index.ts
+--- old/src/worker/api/index.ts	2026-12-16 23:20:29.169186449 +0000
++++ new/src/worker/api/index.ts	2026-12-16 23:20:29.166352464 +0000
+@@ -5722,6 +5722,12 @@
+ 		releasePlayer,
+ 		expandVote,
+ 		relocateVote,
++		leagueMeetingSubmit: whileWorkerBusy(async (userVotes: (boolean | null)[]) => {
++			const { submitLeagueMeeting } = await import("../core/league/leagueMeeting.ts");
++			const results = await submitLeagueMeeting(userVotes);
++			await updatePlayMenu();
++			return results;
++		}),
+ 		cloneLeague: whileWorkerBusy(cloneLeague),
+ 		removeLeague,
+ 		removePlayers,
+diff -ruN old/src/worker/core/GameSim.football/PlayByPlayLogger.ts new/src/worker/core/GameSim.football/PlayByPlayLogger.ts
+--- old/src/worker/core/GameSim.football/PlayByPlayLogger.ts	2026-12-16 23:20:29.190326377 +0000
++++ new/src/worker/core/GameSim.football/PlayByPlayLogger.ts	2026-12-16 23:20:29.187646067 +0000
+@@ -235,6 +235,12 @@
+ 			clock: number;
+ 	  }
+ 	| {
++			type: "coinToss";
++			clock: number;
++			t: TeamNum;
++			choice: "receive" | "defer";
++	  }
++	| {
+ 			type: "kneel";
+ 			clock: number;
+ 			names: string[];
+diff -ruN old/src/worker/core/GameSim.football/index.ts new/src/worker/core/GameSim.football/index.ts
+--- old/src/worker/core/GameSim.football/index.ts	2026-12-16 23:20:29.200466233 +0000
++++ new/src/worker/core/GameSim.football/index.ts	2026-12-16 23:20:29.197836898 +0000
+@@ -196,6 +196,9 @@
+ 			? g.get("footballOvertimePlayoffs", "current")
+ 			: g.get("footballOvertime", "current");
+ 
++	// Starting QBs pulled at halftime for struggling in the first half
++	benchedQbs = new Set<number>();
++
+ 	constructor({
+ 		gid,
+ 		day,
+@@ -240,7 +243,19 @@
+ 		this.clock = g.get("quarterLength"); // Game clock, in minutes
+ 		this.numPeriods = g.get("numPeriods");
+ 
+-		this.awaitingKickoff = Math.random() < 0.5 ? 0 : 1;
++		// Coin toss: the winner usually elects to receive. The receiving team is the offense on the opening kickoff.
++		const tossWinner: TeamNum = Math.random() < 0.5 ? 0 : 1;
++		const choice: "receive" | "defer" = Math.random() < 0.7 ? "receive" : "defer";
++		const receivingTeam: TeamNum =
++			choice === "receive" ? tossWinner : tossWinner === 0 ? 1 : 0;
++		this.playByPlay.logEvent({
++			type: "coinToss",
++			clock: this.clock,
++			t: tossWinner,
++			choice,
++		});
++
++		this.awaitingKickoff = receivingTeam === 0 ? 1 : 0;
+ 		this.d = this.awaitingKickoff;
+ 		this.o = this.awaitingKickoff === 0 ? 1 : 0;
+ 		this.lastHalfAwaitingKickoff = this.awaitingKickoff;
+@@ -396,6 +411,37 @@
+ 		});
+ 	}
+ 
++	// At halftime, a starting QB who struggled in the first half sits, if the team has a healthy backup.
++	// Struggling: at least 10 attempts and either 2+ interceptions, a completion rate under 40%, or under 4 yards per attempt.
++	checkHalftimeBenchings() {
++		for (const t of [0, 1] as const) {
++			const starter = this.team[t].depth.QB[0];
++			if (!starter) {
++				continue;
++			}
++
++			const att = starter.stat.pss ?? 0;
++			if (att < 10) {
++				continue;
++			}
++
++			const compPct = (starter.stat.pssCmp ?? 0) / att;
++			const ypa = (starter.stat.pssYds ?? 0) / att;
++			const ints = starter.stat.pssInt ?? 0;
++			const struggling = ints >= 2 || compPct < 0.4 || ypa < 4;
++			if (!struggling) {
++				continue;
++			}
++
++			const backup = this.team[t].depth.QB.find(
++				(p) => p.id !== starter.id && !p.injured,
++			);
++			if (backup) {
++				this.benchedQbs.add(starter.id);
++			}
++		}
++	}
++
+ 	isFirstPeriodAfterHalftime(quarter: number) {
+ 		return this.numPeriods % 2 === 0 && quarter === this.numPeriods / 2 + 1;
+ 	}
+@@ -454,6 +500,7 @@
+ 
+ 			// Who gets the ball after halftime?
+ 			if (this.isFirstPeriodAfterHalftime(quarter + 1)) {
++				this.checkHalftimeBenchings();
+ 				this.timeouts = [3, 3];
+ 				this.logTimeouts();
+ 				this.twoMinuteWarningHappened = false;
+@@ -1365,6 +1412,25 @@
+ 		globalThis.valuesRun.push(this.team[this.o].compositeRating.runBlocking / this.team[this.d].compositeRating.runStopping)*/
+ 	}
+ 
++	// With a 25-point lead, starters sit so they aren't exposed to injuries; backups play instead
++	shouldRestStarters(t: 0 | 1) {
++		const opp: 0 | 1 = t === 0 ? 1 : 0;
++		const lead = this.team[t].stat.pts - this.team[opp].stat.pts;
++
++		// Your team uses the setting; AI teams always rest starters at 25 points
++		const isUserTeam = g.get("userTids").includes(this.team[t].id);
++		if (!isUserTeam) {
++			return lead >= 25;
++		}
++
++		const threshold = Number(g.get("benchLeadPoints"));
++		if (threshold === 0) {
++			return false;
++		}
++
++		return lead >= threshold;
++	}
++
+ 	updatePlayersOnField(
+ 		playType:
+ 			| "starters"
+@@ -1410,6 +1476,8 @@
+ 
+ 				const depth = this.team[t].depth[pos];
+ 				const players: PlayerGameSim[] = [];
++				const resting = this.shouldRestStarters(t);
++
+ 				if (FATIGUE_POS.has(pos)) {
+ 					for (let depthIndex = 0; depthIndex < depth.length; depthIndex++) {
+ 						if (players.length >= numPlayers) {
+@@ -1417,7 +1485,12 @@
+ 						}
+ 
+ 						const p = depth[depthIndex]!;
+-						if (p.injured || pidsUsed.has(p.id)) {
++						if (
++							p.injured ||
++							pidsUsed.has(p.id) ||
++							(resting && depthIndex < numPlayers) ||
++							this.benchedQbs.has(p.id)
++						) {
+ 							continue;
+ 						}
+ 
+@@ -1436,7 +1509,12 @@
+ 						}
+ 
+ 						const p = depth[depthIndex]!;
+-						if (!p.injured && !pidsUsed.has(p.id)) {
++						if (
++							!p.injured &&
++							!pidsUsed.has(p.id) &&
++							!(resting && depthIndex < numPlayers) &&
++							!this.benchedQbs.has(p.id)
++						) {
+ 							players.push(p);
+ 							pidsUsed.add(p.id);
+ 						}
+diff -ruN old/src/worker/core/draft/footballPosNeed.ts new/src/worker/core/draft/footballPosNeed.ts
+--- old/src/worker/core/draft/footballPosNeed.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/core/draft/footballPosNeed.ts	2026-12-16 23:20:29.262488061 +0000
+@@ -0,0 +1,45 @@
++import type { Player } from "../../../common/types.ts";
++import { last } from "../../../common/utils.ts";
++
++// How many players a team wants at each position before a backup at that position is a waste of an early pick
++const STARTERS: Record<string, number> = {
++	QB: 1,
++	RB: 1,
++	WR: 3,
++	TE: 1,
++	OL: 5,
++	DL: 4,
++	LB: 3,
++	CB: 3,
++	S: 2,
++	K: 1,
++	P: 1,
++};
++
++/**
++ * Football only: if the team already has enough players at this candidate's position who are at least as good, the candidate is mostly a backup, so their draft weight is cut sharply. Teams that need a position still get full weight.
++ */
++export const footballPosNeedMultiplier = (
++	candidate: Player,
++	teamPlayers: Player[],
++): number => {
++	if (__SPORT !== "football") {
++		return 1;
++	}
++
++	const candRatings = last(candidate.ratings);
++	const starters = STARTERS[candRatings.pos];
++	if (starters === undefined) {
++		return 1;
++	}
++
++	let covered = 0;
++	for (const p of teamPlayers) {
++		const r = last(p.ratings);
++		if (r.pos === candRatings.pos && r.ovr >= candRatings.ovr) {
++			covered += 1;
++		}
++	}
++
++	return covered >= starters ? 0.05 : 1;
++};
+diff -ruN old/src/worker/core/draft/genCollegeStats.ts new/src/worker/core/draft/genCollegeStats.ts
+--- old/src/worker/core/draft/genCollegeStats.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/core/draft/genCollegeStats.ts	2026-12-16 23:20:29.265151482 +0000
+@@ -0,0 +1,124 @@
++import type { CollegeSeasonLine } from "../../../common/types.ts";
++
++// Realistic NCAA Division I football season totals. Better prospects (higher ovr) produce more.
++// Everything here is random, so every league gets its own college careers. Editable in God Mode.
++
++const COLLEGE_YEARS = 3;
++
++const rnd = (min: number, max: number) => min + Math.random() * (max - min);
++const noisy = (x: number, pct: number) => x * (1 + rnd(-pct, pct));
++const round = (x: number) => Math.max(0, Math.round(x));
++const halfSack = (x: number) => Math.max(0, Math.round(x * 2) / 2);
++
++// q is 0 for a weak prospect up to about 1.2 for an elite one
++const quality = (ovr: number) => Math.max(0, Math.min(1.2, (ovr - 45) / 30));
++
++// yf scales a season: younger seasons produce a bit less
++const seasonStats = (pos: string, q: number, yf: number): Record<string, number> => {
++	switch (pos) {
++		case "QB": {
++			const att = round(noisy((260 + 130 * q) * yf, 0.15));
++			const cmpPct = 0.56 + 0.09 * q + rnd(-0.03, 0.03);
++			const rus = round(rnd(25, 65) + 30 * q);
++			return {
++				pss: att,
++				pssCmp: round(att * cmpPct),
++				pssYds: round(att * (6.2 + 2.2 * q) * rnd(0.95, 1.05)),
++				pssTD: round(att * (0.045 + 0.04 * q) * rnd(0.8, 1.2)),
++				pssInt: round(att * (0.03 - 0.015 * q) * rnd(0.6, 1.4)),
++				rus,
++				rusYds: round(rus * rnd(3, 6)),
++				rusTD: round(rus * 0.05),
++			};
++		}
++		case "RB": {
++			const car = round(noisy((140 + 110 * q) * yf, 0.2));
++			const rec = round(rnd(10, 30) + 15 * q);
++			return {
++				rus: car,
++				rusYds: round(car * (4.2 + 1.4 * q) * rnd(0.9, 1.1)),
++				rusTD: round(car * (0.04 + 0.04 * q)),
++				rec,
++				recYds: round(rec * (8 + 3 * q)),
++				recTD: round(rec * 0.06),
++			};
++		}
++		case "WR": {
++			const rec = round(noisy((35 + 45 * q) * yf, 0.2));
++			return {
++				rec,
++				recYds: round(rec * (12 + 3 * q) * rnd(0.9, 1.1)),
++				recTD: round(rec * (0.05 + 0.05 * q)),
++				rus: round(rnd(0, 4)),
++			};
++		}
++		case "TE": {
++			const rec = round(noisy((22 + 22 * q) * yf, 0.2));
++			return {
++				rec,
++				recYds: round(rec * (10 + 2 * q) * rnd(0.9, 1.1)),
++				recTD: round(rec * 0.05),
++			};
++		}
++		case "DL":
++			return {
++				tck: round(noisy((22 + 30 * q) * yf, 0.2)),
++				tfl: round(rnd(2, 5) + 4 * q),
++				sk: halfSack(rnd(0.5, 2) + 3 * q),
++			};
++		case "LB":
++			return {
++				tck: round(noisy((45 + 40 * q) * yf, 0.2)),
++				sk: halfSack(rnd(0, 2) + 2 * q),
++				int: Math.random() < 0.3 * q ? 1 : 0,
++			};
++		case "CB":
++		case "S":
++			return {
++				tck: round(noisy((28 + 28 * q) * yf, 0.2)),
++				pd: round(rnd(2, 6) + 5 * q),
++				int: round(rnd(0, 3) * q),
++			};
++		case "K": {
++			const fga = round(noisy((15 + 12 * q) * yf, 0.2));
++			return {
++				fga,
++				fgm: round(fga * (0.65 + 0.25 * q) * rnd(0.92, 1.06)),
++				xpm: round(rnd(20, 45) * yf),
++			};
++		}
++		case "P": {
++			const pnt = round(noisy((40 + 25 * q) * yf, 0.2));
++			return {
++				pnt,
++				pntYds: round(pnt * (40 + 6 * q) * rnd(0.97, 1.03)),
++			};
++		}
++		default:
++			// Offensive linemen and anyone else: games played only
++			return {};
++	}
++};
++
++// Builds the college seasons for a prospect who enters the draft in draftYear.
++export const genCollegeStats = (
++	pos: string,
++	ovr: number,
++	school: string,
++	draftYear: number,
++): CollegeSeasonLine[] => {
++	const q = quality(ovr);
++	const lines: CollegeSeasonLine[] = [];
++	for (let i = 0; i < COLLEGE_YEARS; i++) {
++		// i = 0 is the oldest college season, i = COLLEGE_YEARS - 1 is the last one before the draft
++		const season = draftYear - COLLEGE_YEARS + i;
++		const yf = 0.8 + 0.1 * i;
++		const gp = 12 + (Math.random() < 0.5 ? 1 : 0);
++		lines.push({
++			season,
++			school,
++			stats: { gp, ...seasonStats(pos, q, yf) },
++		});
++	}
++	return lines;
++};
+diff -ruN old/src/worker/core/draft/genPlayersWithoutSaving.ts new/src/worker/core/draft/genPlayersWithoutSaving.ts
+--- old/src/worker/core/draft/genPlayersWithoutSaving.ts	2026-12-16 23:20:29.277941647 +0000
++++ new/src/worker/core/draft/genPlayersWithoutSaving.ts	2026-12-16 23:20:29.275236284 +0000
+@@ -6,6 +6,7 @@
+ import { minBy, assertDefined } from "../../../common/utils.ts";
+ import { randInt, shuffle } from "../../../common/random.ts";
+ import { defaultGameAttributes } from "../../../common/defaultGameAttributes.ts";
++import { genCollegeStats } from "./genCollegeStats.ts";
+ 
+ // To improve the distribution of DP ages in leagues with modified draftAges, this code will change the % of players who declare for draft each year to work better with modified draftAges settings. Previously, it was just a constant defaultFractionPerYear.
+ const defaultFractionPerYear = bySport({
+@@ -225,6 +226,19 @@
+ 		}
+ 	}
+ 
++	if (__SPORT === "football") {
++		for (const p of enteringDraft) {
++			if (p.collegeStats === undefined && p.college !== "") {
++				p.collegeStats = genCollegeStats(
++					p.ratings[0].pos,
++					p.ratings[0].ovr,
++					p.college,
++					p.draft.year,
++				);
++			}
++		}
++	}
++
+ 	/*console.log(draftYear, enteringDraft.length);
+ 	const grouped = Object.groupBy(enteringDraft, p => p.ratings[0].pos);
+ 	const table = orderBy(Object.entries(grouped), 0).map(([pos, players]) => ({
+diff -ruN old/src/worker/core/draft/getMockDraft.ts new/src/worker/core/draft/getMockDraft.ts
+--- old/src/worker/core/draft/getMockDraft.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/core/draft/getMockDraft.ts	2026-12-16 23:20:29.282255093 +0000
+@@ -0,0 +1,102 @@
++import { DRAFT_BY_TEAM_OVR, PHASE } from "../../../common/constants.ts";
++import { idb } from "../../db/index.ts";
++import { g } from "../../util/index.ts";
++import type { Player } from "../../../common/types.ts";
++import { last } from "../../../common/utils.ts";
++import { canBeDrafted } from "./canBeDrafted.ts";
++import getOrder from "./getOrder.ts";
++import { getTeamOvrDiffs } from "./runPicks.ts";
++import { footballPosNeedMultiplier } from "./footballPosNeed.ts";
++
++export type MockDraftPick = {
++	pick: number;
++	round: number;
++	tid: number;
++	candidates: {
++		pid: number;
++		name: string;
++		pos: string;
++		prob: number;
++	}[];
++};
++
++// Same weighting as the AI draft in runPicks, so the projections match how the AI actually picks.
++const weight = (p: Player, teamOvrDiff: number, teamPlayers: Player[]) => {
++	const need = footballPosNeedMultiplier(p, teamPlayers);
++
++	if (DRAFT_BY_TEAM_OVR) {
++		return (teamOvrDiff + 0.05 * p.value) ** 40 * need;
++	}
++
++	return p.value ** 69 * need;
++};
++
++/**
++ * Projects the next picks in the draft without making any real selections.
++ *
++ * Each projected pick takes the most likely player for that team from the remaining board, then removes that player before projecting the next pick.
++ */
++export const getMockDraft = async (
++	numPicks: number,
++): Promise<MockDraftPick[]> => {
++	if (g.get("phase") !== PHASE.DRAFT || g.get("expansionDraft").phase === "draft") {
++		return [];
++	}
++
++	const season = g.get("season");
++	const playersAll = (
++		await idb.cache.players.indexGetAll("playersByDraftYearRetiredYear", [
++			[season],
++			[season, Infinity],
++		])
++	).filter(canBeDrafted);
++	playersAll.sort((a, b) => b.value - a.value);
++
++	const picks = (await getOrder()).filter((dp) => dp.pick > 0).slice(0, numPicks);
++
++	const pool = [...playersAll];
++	const result: MockDraftPick[] = [];
++
++	for (const dp of picks) {
++		if (pool.length === 0) {
++			break;
++		}
++
++		const teamPlayers = await idb.cache.players.indexGetAll(
++			"playersByTid",
++			dp.tid,
++		);
++		const teamOvrDiffs = getTeamOvrDiffs(teamPlayers, pool);
++
++		const ranked = pool
++			.map((p, i) => ({
++				p,
++				w: weight(p, teamOvrDiffs[i] ?? 0, teamPlayers),
++			}))
++			.sort((a, b) => b.w - a.w);
++
++		const total = ranked.reduce((sum, r) => sum + r.w, 0);
++
++		result.push({
++			pick: dp.pick,
++			round: dp.round,
++			tid: dp.tid,
++			candidates: ranked.slice(0, 3).map(({ p, w }) => ({
++				pid: p.pid,
++				name: `${p.firstName} ${p.lastName}`,
++				pos: last(p.ratings).pos,
++				prob: total > 0 ? w / total : 0,
++			})),
++		});
++
++		const best = ranked[0];
++		if (best) {
++			const index = pool.indexOf(best.p);
++			if (index >= 0) {
++				pool.splice(index, 1);
++			}
++		}
++	}
++
++	return result;
++};
+diff -ruN old/src/worker/core/draft/runPicks.ts new/src/worker/core/draft/runPicks.ts
+--- old/src/worker/core/draft/runPicks.ts	2026-12-16 23:20:29.301314431 +0000
++++ new/src/worker/core/draft/runPicks.ts	2026-12-16 23:20:29.298483417 +0000
+@@ -14,6 +14,7 @@
+ import { last } from "../../../common/utils.ts";
+ import { choice } from "../../../common/random.ts";
+ import { prepareWholeRoster } from "../team/ovr.ts";
++import { footballPosNeedMultiplier } from "./footballPosNeed.ts";
+ 
+ export const getTeamOvrDiffs = (
+ 	teamPlayers: PlayerWithoutKey[],
+@@ -178,11 +179,13 @@
+ 				const teamOvrDiffs = getTeamOvrDiffs(teamPlayers, playersAll);
+ 
+ 				const score = (p: Player, i: number) => {
++					const need = footballPosNeedMultiplier(p, teamPlayers);
++
+ 					if (DRAFT_BY_TEAM_OVR) {
+-						return (teamOvrDiffs[i]! + 0.05 * p.value) ** 40;
++						return (teamOvrDiffs[i]! + 0.05 * p.value) ** 40 * need;
+ 					}
+ 
+-					return p.value ** 69;
++					return p.value ** 69 * need;
+ 				};
+ 				/*let sum = 0;
+ 			for (const p of playersAll) {
+diff -ruN old/src/worker/core/draft/selectPlayer.ts new/src/worker/core/draft/selectPlayer.ts
+--- old/src/worker/core/draft/selectPlayer.ts	2026-12-16 23:20:29.307260585 +0000
++++ new/src/worker/core/draft/selectPlayer.ts	2026-12-16 23:20:29.304631686 +0000
+@@ -1,3 +1,4 @@
++import { genCollegeStats } from "./genCollegeStats.ts";
+ import { PHASE } from "../../../common/constants.ts";
+ import { player, league, team } from "../index.ts";
+ import getRookieSalaries from "./getRookieSalaries.ts";
+@@ -37,6 +38,14 @@
+ 	local.undoLog.invalidate("transaction");
+ 
+ 	const prevTid = p.tid;
++	if (p.collegeStats === undefined && p.college !== "" && __SPORT === "football") {
++		p.collegeStats = genCollegeStats(
++			p.ratings[0].pos,
++			p.ratings[0].ovr,
++			p.college,
++			p.draft.year,
++		);
++	}
+ 	p.tid = dp.tid;
+ 
+ 	const expansionDraft = g.get("expansionDraft");
+diff -ruN old/src/worker/core/game/play.ts new/src/worker/core/game/play.ts
+--- old/src/worker/core/game/play.ts	2026-12-16 23:20:29.335929579 +0000
++++ new/src/worker/core/game/play.ts	2026-12-16 23:20:29.333300092 +0000
+@@ -1,3 +1,4 @@
++import { retagUpcomingNationalTv } from "../season/nationalTv.ts";
+ import { ALL_STAR_GAME_ONLY, PHASE } from "../../../common/constants.ts";
+ import {
+ 	GameSim,
+@@ -484,6 +485,8 @@
+ 						homeCourtFactor,
+ 					});
+ 
++					Object.assign(result, { nationalTv: game.nationalTv });
++
+ 					const winner = getWinner([result.team[0].stat, result.team[1].stat]);
+ 					let wonTid: number | undefined;
+ 					if (winner === 0) {
+@@ -554,6 +557,7 @@
+ 					doPlayByPlay,
+ 					neutralSite,
+ 				});
++				Object.assign(result, { nationalTv: game.nationalTv });
+ 				results.push(result);
+ 			}
+ 		}
+@@ -614,6 +618,8 @@
+ 
+ 	// This simulates a day, including game simulation and any other bookkeeping that needs to be done
+ 	const cbRunDay = async () => {
++		await retagUpcomingNationalTv();
++
+ 		const userTeamSizeError = await team.checkRosterSizes("user");
+ 
+ 		if (!userTeamSizeError) {
+diff -ruN old/src/worker/core/game/writeGameStats.ts new/src/worker/core/game/writeGameStats.ts
+--- old/src/worker/core/game/writeGameStats.ts	2026-12-16 23:20:29.343873990 +0000
++++ new/src/worker/core/game/writeGameStats.ts	2026-12-16 23:20:29.341262339 +0000
+@@ -238,6 +238,9 @@
+ 	if (results.neutralSite) {
+ 		gameStats.neutralSite = true;
+ 	}
++	if (results.nationalTv) {
++		gameStats.nationalTv = results.nationalTv;
++	}
+ 	const playoffs = g.get("phase") === PHASE.PLAYOFFS;
+ 	if (playoffs) {
+ 		gameStats.playoffs = true;
+diff -ruN old/src/worker/core/game/writePlayerStats.ts new/src/worker/core/game/writePlayerStats.ts
+--- old/src/worker/core/game/writePlayerStats.ts	2026-12-16 23:20:29.349942592 +0000
++++ new/src/worker/core/game/writePlayerStats.ts	2026-12-16 23:20:29.347332148 +0000
+@@ -37,7 +37,7 @@
+ 		tid: p2.tid,
+ 	});
+ 
+-	p2.injury = player.injury(healthLevel);
++	p2.injury = player.injury(healthLevel, last(p2.ratings).pos);
+ 
+ 	// Is this a reinjury or not?
+ 	let reaggravateExtraDays;
+diff -ruN old/src/worker/core/league/create/addDraftProspects.ts new/src/worker/core/league/create/addDraftProspects.ts
+--- old/src/worker/core/league/create/addDraftProspects.ts	2026-12-16 23:20:29.364170349 +0000
++++ new/src/worker/core/league/create/addDraftProspects.ts	2026-12-16 23:20:29.361520268 +0000
+@@ -2,6 +2,7 @@
+ import { PHASE, PLAYER } from "../../../../common/constants.ts";
+ import type { PlayerWithoutKey } from "../../../../common/types.ts";
+ import { g } from "../../../util/index.ts";
++import { genCollegeStats } from "../../draft/genCollegeStats.ts";
+ 
+ const addDraftProspects = async ({
+ 	players,
+@@ -27,6 +28,24 @@
+ 		}
+ 	}
+ 
++	// Prospects that came from an imported file have no college stats yet. Randomize them here, same as generated prospects.
++	if (__SPORT === "football") {
++		for (const p of players) {
++			if (
++				p.tid === PLAYER.UNDRAFTED &&
++				p.collegeStats === undefined &&
++				p.college !== ""
++			) {
++				p.collegeStats = genCollegeStats(
++					p.ratings[0].pos,
++					p.ratings[0].ovr,
++					p.college,
++					p.draft.year,
++				);
++			}
++		}
++	}
++
+ 	if (g.get("phase") >= 0) {
+ 		const upcomingDraftYear = g.get("season") + seasonOffset;
+ 		for (const [season, draftClass] of draftProspectsByDraftYear) {
+diff -ruN old/src/worker/core/league/leagueMeeting.ts new/src/worker/core/league/leagueMeeting.ts
+--- old/src/worker/core/league/leagueMeeting.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/core/league/leagueMeeting.ts	2026-12-16 23:20:29.377446102 +0000
+@@ -0,0 +1,279 @@
++import { idb } from "../../db/index.ts";
++import g from "../../util/g.ts";
++import logEvent from "../../util/logEvent.ts";
++import local from "../../util/local.ts";
++import type {
++	LeagueMeetingKind,
++	LeagueMeetingProposal,
++	LeagueMeetingPending,
++	LeagueMeetingResult,
++} from "../../../common/types.ts";
++import { shuffle } from "../../../common/random.ts";
++import setGameAttributes from "./setGameAttributes.ts";
++
++// Every proposal is a single yes/no change. aiSupport is the chance an AI team votes agree, split by whether it's contending or rebuilding.
++const CATALOG: LeagueMeetingProposal[] = [
++	{
++		kind: "salaryCapUp",
++		title: "Raise the salary cap 5%",
++		description: "Raises the salary cap and minimum payroll by 5%.",
++		aiSupport: { contenders: 0.7, rebuilders: 0.35 },
++	},
++	{
++		kind: "salaryCapDown",
++		title: "Lower the salary cap 5%",
++		description: "Lowers the salary cap and minimum payroll by 5%.",
++		aiSupport: { contenders: 0.35, rebuilders: 0.7 },
++	},
++	{
++		kind: "maxContractUp",
++		title: "Raise the max contract 10%",
++		description: "Raises the maximum contract by 10%.",
++		aiSupport: { contenders: 0.65, rebuilders: 0.4 },
++	},
++	{
++		kind: "maxContractDown",
++		title: "Lower the max contract 10%",
++		description: "Lowers the maximum contract by 10%.",
++		aiSupport: { contenders: 0.4, rebuilders: 0.65 },
++	},
++	{
++		kind: "minContractUp",
++		title: "Raise the minimum contract 10%",
++		description: "Raises the minimum contract by 10%, helping young players and backups.",
++		aiSupport: { contenders: 0.4, rebuilders: 0.6 },
++	},
++	{
++		kind: "playoffBestOf3",
++		title: "Best-of-3 playoff series after round one",
++		description: "Every playoff round after the first becomes a best-of-3 series.",
++		aiSupport: { contenders: 0.6, rebuilders: 0.45 },
++	},
++	{
++		kind: "draftRoundsDown",
++		title: "Cut the draft to 5 rounds",
++		description: "Reduces the draft to 5 rounds, which means fewer picks for every team.",
++		aiSupport: { contenders: 0.6, rebuilders: 0.3 },
++	},
++	{
++		kind: "rosterSizeUp",
++		title: "Expand the active roster by 2",
++		description: "Raises the maximum roster size by 2 players, so teams can carry more depth.",
++		aiSupport: { contenders: 0.6, rebuilders: 0.55 },
++	},
++	{
++		kind: "rosterSizeDown",
++		title: "Shrink the roster by 2",
++		description: "Lowers the maximum roster size by 2 players, so teams keep fewer players.",
++		aiSupport: { contenders: 0.4, rebuilders: 0.45 },
++	},
++	{
++		kind: "hardCap",
++		title: "Switch to a hard salary cap",
++		description: "No team may go over the salary cap, even to re-sign its own players.",
++		aiSupport: { contenders: 0.35, rebuilders: 0.6 },
++	},
++	{
++		kind: "softCap",
++		title: "Switch to a soft salary cap",
++		description: "Teams may go over the salary cap to re-sign their own players.",
++		aiSupport: { contenders: 0.65, rebuilders: 0.4 },
++	},
++	{
++		kind: "contractLength4",
++		title: "Limit contracts to 4 years",
++		description: "New contracts can run no longer than 4 years.",
++		aiSupport: { contenders: 0.5, rebuilders: 0.55 },
++	},
++	{
++		kind: "tradeDeadlineEarly",
++		title: "Move the trade deadline earlier",
++		description: "The trade deadline moves to about the midpoint of the regular season.",
++		aiSupport: { contenders: 0.4, rebuilders: 0.6 },
++	},
++	{
++		kind: "tradeDeadlineLate",
++		title: "Move the trade deadline later",
++		description: "The trade deadline moves to later in the regular season, closer to the playoffs.",
++		aiSupport: { contenders: 0.6, rebuilders: 0.4 },
++	},
++];
++
++// Picks 3 or 4 proposals for the owners to vote on. Kinds from the last meeting are skipped so the same rules don't come up back to back.
++export const startLeagueMeeting = async () => {
++	if (__SPORT !== "football" || !g.get("leagueMeetings")) {
++		return;
++	}
++
++	const lastKinds = g.get("leagueMeetingLastKinds");
++	const pool = CATALOG.filter((p) => !lastKinds.includes(p.kind));
++	shuffle(pool);
++	const count = Math.min(pool.length, Math.random() < 0.5 ? 3 : 4);
++	const proposals: LeagueMeetingProposal[] = pool.slice(0, count);
++
++	const pending: LeagueMeetingPending = { proposals };
++	await setGameAttributes({
++		leagueMeetingPending: pending,
++		leagueMeetingLastKinds: proposals.map((p) => p.kind),
++	});
++
++	// While auto play is running, the owners' vote happens right away with the user's vote left out
++	if (local.autoPlayUntil !== undefined) {
++		await submitLeagueMeeting([]);
++	}
++};
++
++// Each AI team votes agree or disagree on each proposal, based on whether it's contending or rebuilding.
++const getAiAgreeCounts = async (proposals: LeagueMeetingProposal[]) => {
++	const season = g.get("season");
++	const userTids = g.get("userTids");
++
++	const teams = (await idb.cache.teams.getAll()).filter(
++		(t) => !t.disabled && !userTids.includes(t.tid),
++	);
++	const teamSeasons = (await idb.cache.teamSeasons.getAll()).filter(
++		(ts) => ts.season === season,
++	);
++	const winPctByTid = new Map<number, number>();
++	for (const ts of teamSeasons) {
++		const games = ts.won + ts.lost + ts.tied;
++		winPctByTid.set(ts.tid, games > 0 ? ts.won / games : 0.5);
++	}
++
++	const agree = proposals.map(() => 0);
++	for (const team of teams) {
++		const contending = (winPctByTid.get(team.tid) ?? 0.5) >= 0.5;
++		proposals.forEach((proposal, i) => {
++			const chance = contending
++				? proposal.aiSupport.contenders
++				: proposal.aiSupport.rebuilders;
++			if (Math.random() < chance) {
++				agree[i]! += 1;
++			}
++		});
++	}
++
++	return { agree, aiTeamCount: teams.length };
++};
++
++const applyKind = async (kind: LeagueMeetingKind) => {
++	switch (kind) {
++		case "salaryCapUp":
++		case "salaryCapDown": {
++			const factor = kind === "salaryCapUp" ? 1.05 : 0.95;
++			await setGameAttributes({
++				salaryCap: Math.round(g.get("salaryCap") * factor),
++				minPayroll: Math.round(g.get("minPayroll") * factor),
++			});
++			break;
++		}
++		case "maxContractUp":
++		case "maxContractDown": {
++			const factor = kind === "maxContractUp" ? 1.1 : 0.9;
++			await setGameAttributes({
++				maxContract: Math.round(g.get("maxContract") * factor),
++			});
++			break;
++		}
++		case "minContractUp":
++			await setGameAttributes({
++				minContract: Math.round(g.get("minContract") * 1.1),
++			});
++			break;
++		case "playoffBestOf3": {
++			const next = g
++				.get("numGamesPlayoffSeries")
++				.map((games, round) => (round === 0 ? games : Math.max(3, games)));
++			await setGameAttributes({ numGamesPlayoffSeries: next });
++			break;
++		}
++		case "rosterSizeUp":
++			await setGameAttributes({ maxRosterSize: g.get("maxRosterSize") + 2 });
++			break;
++		case "rosterSizeDown":
++			await setGameAttributes({
++				maxRosterSize: Math.max(g.get("minRosterSize"), g.get("maxRosterSize") - 2),
++			});
++			break;
++		case "hardCap":
++			await setGameAttributes({ salaryCapType: "hard" });
++			break;
++		case "softCap":
++			await setGameAttributes({ salaryCapType: "soft" });
++			break;
++		case "contractLength4":
++			await setGameAttributes({
++				maxContractLength: Math.min(g.get("maxContractLength"), 4),
++			});
++			break;
++		case "tradeDeadlineEarly":
++			await setGameAttributes({ tradeDeadline: 0.5 });
++			break;
++		case "tradeDeadlineLate":
++			await setGameAttributes({ tradeDeadline: 0.7 });
++			break;
++		case "draftRoundsDown": {
++			const rounds = Math.min(g.get("numDraftRounds"), 5);
++			await setGameAttributes({ numDraftRounds: rounds });
++
++			// Picks for future drafts were created before the vote, so remove the rounds that no longer exist
++			const picks = await idb.cache.draftPicks.getAll();
++			for (const dp of picks) {
++				if (dp.round > rounds) {
++					await idb.cache.draftPicks.delete(dp.dpid);
++				}
++			}
++			break;
++		}
++	}
++};
++
++// Tallies AI and user votes for each proposal. A proposal passes only if more teams agree than disagree. Passed proposals take effect next season.
++export const submitLeagueMeeting = async (
++	userVotes: (boolean | null)[],
++): Promise<LeagueMeetingResult[]> => {
++	const pending = g.get("leagueMeetingPending");
++	if (!pending) {
++		return [];
++	}
++
++	const { proposals } = pending;
++	const { agree: aiAgree, aiTeamCount } = await getAiAgreeCounts(proposals);
++	const totalTeams = aiTeamCount + 1; // AI owners plus the user's one vote
++
++	const results: LeagueMeetingResult[] = [];
++	for (let i = 0; i < proposals.length; i++) {
++		const proposal = proposals[i]!;
++		const userVote = userVotes[i];
++		const agreeCount = aiAgree[i]! + (userVote === true ? 1 : 0);
++		const disagreeCount = totalTeams - agreeCount;
++		const passed = agreeCount > disagreeCount;
++
++		if (passed) {
++			await applyKind(proposal.kind);
++		}
++
++		results.push({
++			kind: proposal.kind,
++			title: proposal.title,
++			agree: agreeCount,
++			disagree: disagreeCount,
++			passed,
++		});
++	}
++
++	await setGameAttributes({ leagueMeetingPending: undefined });
++
++	logEvent({
++		saveToDb: false,
++		text: `League meeting results: ${results
++			.map(
++				(r) =>
++					`${r.title} (${r.agree} agree, ${r.disagree} disagree, ${r.passed ? "passed" : "failed"})`,
++			)
++			.join("; ")}.`,
++		type: "info",
++	});
++
++	return results;
++};
+diff -ruN old/src/worker/core/phase/comebackEligibility.test.ts new/src/worker/core/phase/comebackEligibility.test.ts
+--- old/src/worker/core/phase/comebackEligibility.test.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/core/phase/comebackEligibility.test.ts	2026-12-16 23:20:29.386546345 +0000
+@@ -0,0 +1,43 @@
++import { describe, expect, test } from "vitest";
++import { isComebackEligible } from "./comebackEligibility.ts";
++
++describe("isComebackEligible", () => {
++	const season = 2027;
++
++	test("eligible: retired last season at an age in range", () => {
++		expect(
++			isComebackEligible({ retiredYear: 2026, born: { year: 1994 } }, season, 30, 38),
++		).toBe(true);
++	});
++
++	test("not eligible: retired this season", () => {
++		expect(
++			isComebackEligible({ retiredYear: 2027, born: { year: 1994 } }, season, 30, 38),
++		).toBe(false);
++	});
++
++	test("not eligible: retired too young or too old for the range", () => {
++		expect(
++			isComebackEligible({ retiredYear: 2026, born: { year: 1998 } }, season, 30, 38),
++		).toBe(false);
++		expect(
++			isComebackEligible({ retiredYear: 2026, born: { year: 1980 } }, season, 30, 38),
++		).toBe(false);
++	});
++
++	test("not eligible: died, or never retired", () => {
++		expect(
++			isComebackEligible({ retiredYear: 2026, diedYear: 2026, born: { year: 1994 } }, season, 30, 38),
++		).toBe(false);
++		expect(isComebackEligible({ born: { year: 1994 } }, season, 30, 38)).toBe(false);
++	});
++
++	test("eligible at the edges of the range", () => {
++		expect(
++			isComebackEligible({ retiredYear: 2026, born: { year: 1992 } }, season, 30, 38),
++		).toBe(true);
++		expect(
++			isComebackEligible({ retiredYear: 2026, born: { year: 1988 } }, season, 30, 38),
++		).toBe(true);
++	});
++});
+diff -ruN old/src/worker/core/phase/comebackEligibility.ts new/src/worker/core/phase/comebackEligibility.ts
+--- old/src/worker/core/phase/comebackEligibility.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/core/phase/comebackEligibility.ts	2026-12-16 23:20:29.389163250 +0000
+@@ -0,0 +1,19 @@
++// Whether a retired player can come out of retirement this season. Kept separate so it can be tested without a league.
++export const isComebackEligible = (
++	p: { diedYear?: number; retiredYear?: number; born: { year: number } },
++	season: number,
++	minAge: number,
++	maxAge: number,
++): boolean => {
++	if (p.diedYear !== undefined || p.retiredYear === undefined) {
++		return false;
++	}
++
++	// Retired this same season: not yet eligible
++	if (p.retiredYear >= season) {
++		return false;
++	}
++
++	const ageAtRetirement = p.retiredYear - p.born.year;
++	return ageAtRetirement >= minAge && ageAtRetirement <= maxAge;
++};
+diff -ruN old/src/worker/core/phase/newPhaseRegularSeason.ts new/src/worker/core/phase/newPhaseRegularSeason.ts
+--- old/src/worker/core/phase/newPhaseRegularSeason.ts	2026-12-16 23:20:29.406342565 +0000
++++ new/src/worker/core/phase/newPhaseRegularSeason.ts	2026-12-16 23:20:29.403612450 +0000
+@@ -17,6 +17,7 @@
+ } from "../../../common/constants.ts";
+ import { getMetaAttribute, putMetaAttribute } from "../../db/metaAttributes.ts";
+ import { isAllStarGame } from "../../../common/specialGames.ts";
++import { runRandomUnretirements } from "./processScheduledEvents.ts";
+ 
+ class GameHasYourTeamCache {
+ 	cache: Record<number, boolean> = {};
+@@ -155,6 +156,30 @@
+ 
+ 	await deleteOldBoxScores();
+ 
++	// Chance for retired players to come out of retirement, shown in the event log
++	const unretire = await runRandomUnretirements();
++	// Saved events need a player or team ID, otherwise the logger throws and nothing is shown
++	for (const { pid, text } of unretire.returns) {
++		logEvent({
++			saveToDb: true,
++			pids: [pid],
++			tids: [],
++			text,
++			type: "info",
++			score: 20,
++		});
++	}
++	if (unretire.summary) {
++		logEvent({
++			saveToDb: true,
++			pids: [],
++			tids: [],
++			text: unretire.summary,
++			type: "info",
++			score: 20,
++		});
++	}
++
+ 	// Without this, then there is a race condition creating it on demand in addGame, and some of the first day's games are lost
+ 	await idb.cache.headToHeads.put({
+ 		season: g.get("season"),
+diff -ruN old/src/worker/core/phase/newPhaseResignPlayers.ts new/src/worker/core/phase/newPhaseResignPlayers.ts
+--- old/src/worker/core/phase/newPhaseResignPlayers.ts	2026-12-16 23:20:29.412274809 +0000
++++ new/src/worker/core/phase/newPhaseResignPlayers.ts	2026-12-16 23:20:29.409722758 +0000
+@@ -28,6 +28,10 @@
+ 	// In case some weird situation results in games still in the schedule, clear them
+ 	await idb.cache.schedule.clear();
+ 
++	// Owners vote on rule changes before free agency opens
++	const { startLeagueMeeting } = await import("../league/leagueMeeting.ts");
++	await startLeagueMeeting();
++
+ 	// Clear any negotiations that still somehow exist, except if it's a re-signing negotiation for the user, because that could be from a prior failed attempt to run this function and we want to keep those guys. (Would rather have phase updates be transactional, but oh well.)
+ 	const existingNegotiations = await idb.cache.negotiations.getAll();
+ 	const userTids = g.get("userTids");
+diff -ruN old/src/worker/core/phase/processScheduledEvents.ts new/src/worker/core/phase/processScheduledEvents.ts
+--- old/src/worker/core/phase/processScheduledEvents.ts	2026-12-16 23:20:29.418379599 +0000
++++ new/src/worker/core/phase/processScheduledEvents.ts	2026-12-16 23:20:29.415720051 +0000
+@@ -1,3 +1,4 @@
++import { isComebackEligible } from "./comebackEligibility.ts";
+ import { idb } from "../../db/index.ts";
+ import g from "../../util/g.ts";
+ import helpers from "../../util/helpers.ts";
+@@ -611,19 +612,59 @@
+ 	);
+ 	await idb.cache.players.put(p);
+ 
+-	const ratings = last(p.ratings);
+-	const ovr = player.fuzzRating(ratings.ovr, ratings.fuzz);
++	const text = `<a href="${helpers.leagueUrl(["player", p.pid])}">${
++		p.firstName
++	} ${p.lastName}</a> has come out of retirement and is now a free agent.`;
+ 
+-	// Only show notification if it's an above average player
+-	if (ovr > local.playerOvrMean) {
+-		const text = `<a href="${helpers.leagueUrl(["player", p.pid])}">${
+-			p.firstName
+-		} ${p.lastName}</a> has come out of retirement and is now a free agent.`;
++	return [text];
++};
+ 
+-		return [text];
++// Each retired player who retired between unretireMinAge and unretireMaxAge has a chance (unretireChance) of coming out of retirement. Called at the start of the regular season.
++export const runRandomUnretirements = async (): Promise<{
++	returns: { pid: number; text: string }[];
++	summary: string;
++}> => {
++	if (__SPORT !== "football") {
++		return { returns: [], summary: "" };
++	}
++
++	// Older leagues may not have these settings stored yet, so fall back to the defaults
++	const chance = Math.min(1, g.get("unretireChance") ?? 0);
++	const minAge = g.get("unretireMinAge") ?? 30;
++	const maxAge = g.get("unretireMaxAge") ?? 38;
++	const season = g.get("season");
++
++	const retiredPlayers = await idb.cache.players.indexGetAll(
++		"playersByTid",
++		PLAYER.RETIRED,
++	);
++
++	let inRange = 0;
++	let returned = 0;
++	const returns: { pid: number; text: string }[] = [];
++	for (const p of retiredPlayers) {
++		if (!isComebackEligible(p, season, minAge, maxAge)) {
++			continue;
++		}
++		inRange += 1;
++
++		if (chance <= 0 || Math.random() >= chance) {
++			continue;
++		}
++
++		const newTexts = await processUnretirePlayer(p.pid);
++		if (newTexts) {
++			returned += 1;
++			for (const text of newTexts) {
++				returns.push({ pid: p.pid, text });
++			}
++		}
+ 	}
+ 
+-	return [];
++	// Always post a short summary, so it's clear the check ran and why nobody came back
++	const summary = `Comeback check: ${retiredPlayers.length} retired players, ${inRange} retired at ages ${minAge}-${maxAge}, ${returned} came out of retirement (chance ${Math.round(chance * 1000) / 10}%).`;
++
++	return { returns, summary };
+ };
+ 
+ export const processScheduledEvents = async (
+diff -ruN old/src/worker/core/player/injury.ts new/src/worker/core/player/injury.ts
+--- old/src/worker/core/player/injury.ts	2026-12-16 23:20:29.467808489 +0000
++++ new/src/worker/core/player/injury.ts	2026-12-16 23:20:29.465236477 +0000
+@@ -8,7 +8,24 @@
+ 
+ let cumSums: number[] = [];
+ 
+-const injury = (healthLevel: number): PlayerInjury => {
++// Football only: how long injuries last by position. Linemen take longer to heal, kickers and punters heal faster.
++const INJURY_DURATION_BY_POS: Record<string, number> = {
++	QB: 0.9,
++	OL: 1.15,
++	DL: 1.15,
++	K: 0.5,
++	P: 0.5,
++};
++
++const positionInjuryFactor = (pos: string | undefined) => {
++	if (__SPORT !== "football" || pos === undefined) {
++		return 1;
++	}
++
++	return INJURY_DURATION_BY_POS[pos] ?? 1;
++};
++
++const injury = (healthLevel: number, pos?: string): PlayerInjury => {
+ 	const injuries = g.get("injuries") ?? defaultInjuries;
+ 
+ 	if (injuries !== prevInjuries) {
+@@ -27,7 +44,10 @@
+ 	const rand = uniform(0, cumSums.at(-1)!);
+ 	const i = cumSums.findIndex((cs) => cs >= rand);
+ 	const gamesRemaining = Math.round(
+-		(1 + healthEffect(healthLevel)) * uniform(0.25, 1.75) * injuries[i]!.games,
++		(1 + healthEffect(healthLevel)) *
++			uniform(0.25, 1.75) *
++			injuries[i]!.games *
++			positionInjuryFactor(pos),
+ 	);
+ 
+ 	return {
+diff -ruN old/src/worker/core/player/streak.ts new/src/worker/core/player/streak.ts
+--- old/src/worker/core/player/streak.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/core/player/streak.ts	2026-12-16 23:20:29.501158122 +0000
+@@ -0,0 +1,58 @@
++import { idb } from "../../db/index.ts";
++
++export type Streak = "hot" | "cold";
++
++// Game records keep each player's yards and touchdowns, not fantasy points. Score them like fantasy points:
++// 1 point per 10 yards, 6 per touchdown.
++const productionOf = (p: Record<string, unknown>) => {
++	const n = (key: string) => Number(p[key] ?? 0);
++	const yards = n("pssYds") + n("rusYds") + n("recYds") + n("krYds") + n("prYds");
++	const tds = n("pssTD") + n("rusTD") + n("recTD");
++	return yards / 10 + 6 * tds;
++};
++
++const MIN_GAMES = 6;
++const MIN_AVG_FP = 3;
++
++// Compares each player's last three regular season games (fantasy points) with his season average.
++// Hot: at least 50% above his average. Cold: at least 50% below. Players with too few games or a low average get no streak.
++export const getStreaks = async (season: number): Promise<Map<number, Streak>> => {
++	const games = (await idb.league.getAll("games")).filter(
++		(game) => game.season === season && !game.playoffs,
++	);
++
++	const byPid = new Map<number, { order: number; fp: number }[]>();
++	for (const game of games) {
++		const order = game.day ?? game.gid;
++		for (const team of game.teams) {
++			for (const p of team.players ?? []) {
++				if (p?.pid === undefined) {
++					continue;
++				}
++				const list = byPid.get(p.pid) ?? [];
++				list.push({ order, fp: productionOf(p) });
++				byPid.set(p.pid, list);
++			}
++		}
++	}
++
++	const streaks = new Map<number, Streak>();
++	for (const [pid, list] of byPid) {
++		if (list.length < MIN_GAMES) {
++			continue;
++		}
++		list.sort((a, b) => a.order - b.order);
++		const seasonAvg = list.reduce((sum, x) => sum + x.fp, 0) / list.length;
++		if (seasonAvg < MIN_AVG_FP) {
++			continue;
++		}
++		const recent = list.slice(-3).reduce((sum, x) => sum + x.fp, 0) / 3;
++		if (recent >= 1.5 * seasonAvg) {
++			streaks.set(pid, "hot");
++		} else if (recent <= 0.5 * seasonAvg) {
++			streaks.set(pid, "cold");
++		}
++	}
++
++	return streaks;
++};
+diff -ruN old/src/worker/core/season/nationalTv.ts new/src/worker/core/season/nationalTv.ts
+--- old/src/worker/core/season/nationalTv.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/core/season/nationalTv.ts	2026-12-16 23:20:29.544520311 +0000
+@@ -0,0 +1,132 @@
++import { idb } from "../../db/index.ts";
++import { g } from "../../util/index.ts";
++import type { Player, ScheduleGameWithoutKey } from "../../../common/types.ts";
++import { PHASE } from "../../../common/constants.ts";
++import ovr from "../team/ovr.ts";
++import { last } from "../../../common/utils.ts";
++
++// Football only: tag the strongest games each week as national TV games. Strength is team rating plus last season's win percentage, and a game is passed over if its teams were already featured a lot.
++export const assignNationalTv = async (schedule: ScheduleGameWithoutKey[]) => {
++	const season = g.get("season");
++	const thursdayOption = g.get("nationalTvThursday");
++
++	const players = await idb.cache.players.indexGetAll("playersByTid", [
++		0,
++		Infinity,
++	]);
++	const playersByTid = new Map<number, Player[]>();
++	for (const p of players) {
++		const list = playersByTid.get(p.tid) ?? [];
++		list.push(p);
++		playersByTid.set(p.tid, list);
++	}
++
++	const lastSeason = (await idb.cache.teamSeasons.getAll()).filter(
++		(ts) => ts.season === season - 1,
++	);
++	const winPctByTid = new Map<number, number>();
++	for (const ts of lastSeason) {
++		const games = ts.won + ts.lost + ts.tied;
++		winPctByTid.set(ts.tid, games > 0 ? ts.won / games : 0.5);
++	}
++
++	const tids = [...new Set(schedule.flatMap((game) => [game.homeTid, game.awayTid]))];
++	const ovrByTid = new Map<number, number>();
++	for (const tid of tids) {
++		const teamPlayers = (playersByTid.get(tid) ?? []).map((p) => ({
++			injury: p.injury,
++			value: p.value,
++			ratings: last(p.ratings),
++		}));
++		ovrByTid.set(tid, teamPlayers.length > 0 ? ovr(teamPlayers) : 0);
++	}
++
++	const zScores = (values: Map<number, number>) => {
++		const nums = [...values.values()];
++		const mean = nums.reduce((a, b) => a + b, 0) / Math.max(nums.length, 1);
++		const sd =
++			Math.sqrt(
++				nums.reduce((a, b) => a + (b - mean) ** 2, 0) /
++					Math.max(nums.length, 1),
++			) || 1;
++		return new Map(
++			[...values.entries()].map(([tid, v]) => [tid, (v - mean) / sd]),
++		);
++	};
++	const ovrZ = zScores(ovrByTid);
++	const winZ = zScores(
++		new Map(tids.map((tid) => [tid, winPctByTid.get(tid) ?? 0.5])),
++	);
++	// Star players: each player in the league's top 10% adds to his team's strength, up to 4 of them
++	const allOvrs = players.map((p) => last(p.ratings).ovr).sort((a, b) => b - a);
++	const starCutoff = allOvrs[Math.floor(allOvrs.length * 0.1)] ?? Infinity;
++	const starsByTid = new Map<number, number>();
++	for (const p of players) {
++		if (last(p.ratings).ovr >= starCutoff) {
++			starsByTid.set(p.tid, (starsByTid.get(p.tid) ?? 0) + 1);
++		}
++	}
++	const starBonus = (tid: number) => 0.5 * Math.min(4, starsByTid.get(tid) ?? 0);
++
++	const strength = (tid: number) =>
++		(ovrZ.get(tid) ?? 0) + (winZ.get(tid) ?? 0) + starBonus(tid);
++
++	const featured = new Map<number, number>();
++	const byDay = new Map<number, ScheduleGameWithoutKey[]>();
++	for (const game of schedule) {
++		const list = byDay.get(game.day) ?? [];
++		list.push(game);
++		byDay.set(game.day, list);
++	}
++
++	for (const games of byDay.values()) {
++		const score = (game: ScheduleGameWithoutKey) =>
++			strength(game.homeTid) +
++			strength(game.awayTid) -
++			0.5 * ((featured.get(game.homeTid) ?? 0) + (featured.get(game.awayTid) ?? 0));
++
++		const ranked = [...games].sort((a, b) => score(b) - score(a));
++		const slots: ("SNF" | "MNF" | "TNF" | "FNF")[] = ["SNF", "MNF"];
++		if (thursdayOption === "thursday") {
++			slots.push("TNF");
++		} else if (thursdayOption === "friday") {
++			slots.push("FNF");
++		}
++
++		for (let i = 0; i < Math.min(slots.length, ranked.length); i++) {
++			const game = ranked[i];
++			if (!game) {
++				continue;
++			}
++			game.nationalTv = slots[i];
++			featured.set(game.homeTid, (featured.get(game.homeTid) ?? 0) + 1);
++			featured.set(game.awayTid, (featured.get(game.awayTid) ?? 0) + 1);
++		}
++	}
++};
++
++
++// Football only: re-tag the upcoming regular season and playoff games so trades, signings, and injuries show up as the season goes on
++export const retagUpcomingNationalTv = async () => {
++	const phase = g.get("phase");
++	if (
++		__SPORT !== "football" ||
++		(phase !== PHASE.REGULAR_SEASON && phase !== PHASE.PLAYOFFS)
++	) {
++		return;
++	}
++
++	const upcoming = await idb.cache.schedule.getAll();
++	if (upcoming.length === 0) {
++		return;
++	}
++
++	for (const game of upcoming) {
++		game.nationalTv = undefined;
++	}
++	await assignNationalTv(upcoming);
++
++	for (const game of upcoming) {
++		await idb.cache.schedule.put(game);
++	}
++};
+diff -ruN old/src/worker/core/season/setSchedule.ts new/src/worker/core/season/setSchedule.ts
+--- old/src/worker/core/season/setSchedule.ts	2026-12-16 23:20:29.557265063 +0000
++++ new/src/worker/core/season/setSchedule.ts	2026-12-16 23:20:29.554548486 +0000
+@@ -8,6 +8,7 @@
+ import { PHASE } from "../../../common/constants.ts";
+ import { isFinals } from "./isFinals.ts";
+ import { recomputeLocalUITeamOvrs } from "../../util/recomputeLocalUITeamOvrs.ts";
++import { assignNationalTv } from "./nationalTv.ts";
+ 
+ const makePlayoffsKey = (game: ScheduleGameWithoutKey) =>
+ 	JSON.stringify([game.homeTid, game.awayTid]);
+@@ -44,6 +45,10 @@
+ 		})),
+ 		await idb.cache.games.getAll(),
+ 	);
++	if (__SPORT === "football" && !playoffs) {
++		await assignNationalTv(schedule);
++	}
++
+ 	for (const game of schedule) {
+ 		if (playoffs) {
+ 			const key = makePlayoffsKey(game);
+diff -ruN old/src/worker/util/initUILocalGames.ts new/src/worker/util/initUILocalGames.ts
+--- old/src/worker/util/initUILocalGames.ts	2026-12-16 23:20:29.697438674 +0000
++++ new/src/worker/util/initUILocalGames.ts	2026-12-16 23:20:29.694699189 +0000
+@@ -17,6 +17,7 @@
+ 	).map((game) => ({
+ 		forceWin: game.forceWin,
+ 		gid: game.gid,
++		nationalTv: game.nationalTv,
+ 		overtimes: game.overtimes,
+ 		numPeriods: game.numPeriods,
+ 		teams: [
+diff -ruN old/src/worker/util/recomputeLocalUITeamOvrs.ts new/src/worker/util/recomputeLocalUITeamOvrs.ts
+--- old/src/worker/util/recomputeLocalUITeamOvrs.ts	2026-12-16 23:20:29.713444769 +0000
++++ new/src/worker/util/recomputeLocalUITeamOvrs.ts	2026-12-16 23:20:29.710822082 +0000
+@@ -16,6 +16,7 @@
+ 		return {
+ 			finals: game.finals,
+ 			gid: game.gid,
++			nationalTv: game.nationalTv,
+ 			teams: [
+ 				{
+ 					ovr: game.teams[0].ovr,
+diff -ruN old/src/worker/util/updatePlayMenu.ts new/src/worker/util/updatePlayMenu.ts
+--- old/src/worker/util/updatePlayMenu.ts	2026-12-16 23:20:29.724096499 +0000
++++ new/src/worker/util/updatePlayMenu.ts	2026-12-16 23:20:29.721500296 +0000
+@@ -155,6 +155,10 @@
+ 			url: helpers.leagueUrl(["auto_expand"]),
+ 			label: "Vote on proposed league expansion",
+ 		},
++		leagueMeeting: {
++			url: helpers.leagueUrl(["league_meeting"]),
++			label: "Vote in league meeting",
++		},
+ 	} satisfies Record<
+ 		string,
+ 		{
+@@ -327,6 +331,11 @@
+ 		keys = ["expansionDraft"];
+ 	}
+ 
++	if (g.get("leagueMeetingPending")) {
++		keys = ["leagueMeeting"];
++	}
++
++
+ 	if (unreadMessage) {
+ 		keys = ["message"];
+ 	}
+diff -ruN old/src/worker/views/draft.ts new/src/worker/views/draft.ts
+--- old/src/worker/views/draft.ts	2026-12-16 23:20:29.751993918 +0000
++++ new/src/worker/views/draft.ts	2026-12-16 23:20:29.749317396 +0000
+@@ -1,3 +1,5 @@
++import { collegeSummaryText } from "../../common/collegeSummary.ts";
++import { getMockDraft } from "../core/draft/getMockDraft.ts";
+ import { PHASE, PLAYER } from "../../common/constants.ts";
+ import type { Player, PlayerStatAttr } from "../../common/types.ts";
+ import { draft, player } from "../core/index.ts";
+@@ -236,6 +238,7 @@
+ 			}
+ 
+ 			undraftedRaw.sort((a, b) => b.valueFuzz - a.valueFuzz);
++			const collegeByPid = new Map(undraftedRaw.map((p) => [p.pid, p.collegeStats]));
+ 			const undraftedPlayers = addFirstNameShort(
+ 				await player.formatAll(undraftedRaw, {
+ 					attrs: [
+@@ -258,7 +261,11 @@
+ 					showRookies: true,
+ 					fuzz: true,
+ 				}),
+-			);
++			).map((p) => ({
++				...p,
++				college: collegeSummaryText(p.ratings.pos, collegeByPid.get(p.pid)),
++				school: undraftedRaw.find((r) => r.pid === p.pid)?.college ?? "",
++			}));
+ 			undraftedPlayers.sort((a, b) => b.valueFuzz - a.valueFuzz);
+ 			const undrafted = undraftedPlayers.map((p, i) => ({
+ 				...p,
+@@ -289,11 +296,14 @@
+ 
+ 			const teamsByTid = await getDraftTeamsByTid(g.get("season"));
+ 
++			const mockDraft = await getMockDraft(8);
++
+ 			return {
+ 				challengeNoDraftPicks: g.get("challengeNoDraftPicks"),
+ 				drafted,
+ 				expansionDraftFilteredTeamsMessage,
+ 				fantasyDraft,
++				mockDraft,
+ 				stats,
+ 				teamsByTid,
+ 				undrafted,
+diff -ruN old/src/worker/views/frivolitiesGames.ts new/src/worker/views/frivolitiesGames.ts
+--- old/src/worker/views/frivolitiesGames.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/views/frivolitiesGames.ts	2026-12-16 23:20:29.768980072 +0000
+@@ -0,0 +1,87 @@
++import { idb } from "../db/index.ts";
++import { defineView } from "../util/defineView.ts";
++import type { RouteParams } from "../../ui/router/types.ts";
++
++type GamesType = "best" | "playoffs" | "comebacks";
++
++const processInputs = (params: RouteParams<"frivolitiesGames">) => {
++	const type: GamesType =
++		params.type === "playoffs" || params.type === "comebacks" ? params.type : "best";
++	return { type };
++};
++
++export type GameRow = {
++	gid: number;
++	season: number;
++	playoffs: boolean;
++	winner: string;
++	loser: string;
++	score: string;
++	value: number;
++};
++
++// Largest deficit the winner came back from, using cumulative quarter scores. 0 when quarter scores aren't saved.
++const biggestComeback = (winnerQtrs: number[], loserQtrs: number[]) => {
++	let winCum = 0;
++	let loseCum = 0;
++	let worst = 0;
++	const n = Math.min(winnerQtrs.length, loserQtrs.length);
++	for (let i = 0; i < n; i++) {
++		winCum += winnerQtrs[i] ?? 0;
++		loseCum += loserQtrs[i] ?? 0;
++		worst = Math.max(worst, loseCum - winCum);
++	}
++	return worst;
++};
++
++export default defineView({
++	id: "frivolitiesGames",
++	processInputs,
++	load: async ({ inputs }) => {
++		const games = await idb.league.getAll("games");
++		const teams = await idb.cache.teams.getAll();
++		const nameByTid = new Map(teams.map((t) => [t.tid, `${t.region} ${t.name}`]));
++
++		const rows: GameRow[] = [];
++		for (const game of games) {
++			const [a, b] = game.teams;
++			const winnerTid = game.won.tid;
++			const winner = game.teams.find((t) => t.tid === winnerTid);
++			const loser = game.teams.find((t) => t.tid !== winnerTid);
++			if (!a || !b || !winner || !loser) {
++				continue;
++			}
++
++			const winnerQtrs = (winner as { ptsQtrs?: number[] }).ptsQtrs ?? [];
++			const loserQtrs = (loser as { ptsQtrs?: number[] }).ptsQtrs ?? [];
++			const total = game.won.pts + game.lost.pts;
++
++			let value = 0;
++			if (inputs.type === "comebacks") {
++				value = biggestComeback(winnerQtrs, loserQtrs);
++				if (value <= 0) {
++					continue;
++				}
++			} else {
++				if (inputs.type === "playoffs" && !game.playoffs) {
++					continue;
++				}
++				value = total;
++			}
++
++			rows.push({
++				gid: game.gid,
++				season: game.season,
++				playoffs: !!game.playoffs,
++				winner: nameByTid.get(winnerTid) ?? String(winnerTid),
++				loser: nameByTid.get(loser.tid) ?? String(loser.tid),
++				score: `${game.won.pts}-${game.lost.pts}`,
++				value,
++			});
++		}
++
++		rows.sort((x, y) => y.value - x.value);
++
++		return { type: inputs.type, rows: rows.slice(0, 50) };
++	},
++});
+diff -ruN old/src/worker/views/frivolitiesTeamSeasons.ts new/src/worker/views/frivolitiesTeamSeasons.ts
+--- old/src/worker/views/frivolitiesTeamSeasons.ts	2026-12-16 23:20:29.775877847 +0000
++++ new/src/worker/views/frivolitiesTeamSeasons.ts	2026-12-16 23:20:29.773274691 +0000
+@@ -355,6 +355,52 @@
+ 					[mostValue, "mov"],
+ 					["desc", "desc"],
+ 				];
++			} else if (type === "best_offense" || type === "best_defense") {
++				const offense = type === "best_offense";
++				title = offense ? "Best Offenses" : "Best Defenses";
++				extraCols.push(
++					{
++						key: ["most", "ptsText"],
++						keySort: "pts",
++						colName: "Points Scored",
++					},
++					{
++						key: ["most", "oppPtsText"],
++						keySort: "oppPts",
++						colName: "Points Allowed",
++					},
++				);
++
++				// Regular season points for each team season, from the team stats table
++				const pointsByKey = new Map<string, { pts: number; oppPts: number }>();
++				for await (const { value: row } of idb.league.transaction("teamStats").store) {
++					if (row.playoffs) {
++						continue;
++					}
++					const key = `${row.tid}-${row.season}`;
++					const prev = pointsByKey.get(key) ?? { pts: 0, oppPts: 0 };
++					pointsByKey.set(key, {
++						pts: prev.pts + row.pts,
++						oppPts: prev.oppPts + row.oppPts,
++					});
++				}
++
++				filter = (ts) => season > ts.season || phase > PHASE.PLAYOFFS;
++				getValue = (ts) => {
++					const { pts, oppPts } = pointsByKey.get(`${ts.tid}-${ts.season}`) ?? {
++						pts: 0,
++						oppPts: 0,
++					};
++					return {
++						value: offense ? pts : -oppPts,
++						ptsText: pts,
++						oppPtsText: oppPts,
++					};
++				};
++				sortParams = [
++					[mostValue, "mov"],
++					["desc", "desc"],
++				];
+ 			} else if (type === "worst") {
+ 				title = "Worst Teams";
+ 
+diff -ruN old/src/worker/views/index.ts new/src/worker/views/index.ts
+--- old/src/worker/views/index.ts	2026-12-16 23:20:29.792603309 +0000
++++ new/src/worker/views/index.ts	2026-12-16 23:20:29.789957586 +0000
+@@ -9,6 +9,7 @@
+ export { default as allStarThree } from "./allStarThree.ts";
+ export { default as autoExpand } from "./autoExpand.ts";
+ export { default as autoRelocate } from "./autoRelocate.ts";
++export { default as leagueMeeting } from "./leagueMeeting.ts";
+ export { default as awardRaces } from "./awardRaces.ts";
+ export { default as awardSettings } from "./awardSettings.ts";
+ export { default as awardsRecords } from "./awardsRecords.ts";
+@@ -41,6 +42,7 @@
+ export { default as frivolitiesDraftPosition } from "./frivolitiesDraftPosition.ts";
+ export { default as frivolitiesJerseyNumbers } from "./frivolitiesJerseyNumbers.ts";
+ export { default as frivolitiesTeamSeasons } from "./frivolitiesTeamSeasons.ts";
++export { default as frivolitiesGames } from "./frivolitiesGames.ts";
+ export { default as frivolitiesTrades } from "./frivolitiesTrades.ts";
+ export { default as gameLog } from "./gameLog.ts";
+ export { default as globalSettings } from "./globalSettings.ts";
+diff -ruN old/src/worker/views/leagueMeeting.ts new/src/worker/views/leagueMeeting.ts
+--- old/src/worker/views/leagueMeeting.ts	1970-01-01 00:00:00.000000000 +0000
++++ new/src/worker/views/leagueMeeting.ts	2026-12-16 23:20:29.801029968 +0000
+@@ -0,0 +1,12 @@
++import { g } from "../util/index.ts";
++import { defineView } from "../util/defineView.ts";
++
++export default defineView({
++	id: "leagueMeeting",
++	load: () => {
++		const pending = g.get("leagueMeetingPending");
++		return Promise.resolve({
++			proposals: pending?.proposals ?? [],
++		});
++	},
++});
+diff -ruN old/src/worker/views/player.ts new/src/worker/views/player.ts
+--- old/src/worker/views/player.ts	2026-12-16 23:20:29.817756490 +0000
++++ new/src/worker/views/player.ts	2026-12-16 23:20:29.815104890 +0000
+@@ -1,3 +1,4 @@
++import { getStreaks } from "../core/player/streak.ts";
+ import {
+ 	PLAYER,
+ 	PLAYER_STATS_TABLES,
+@@ -581,12 +582,22 @@
+ 
+ 			const leaders = await player.getLeaders(topStuff.pRaw);
+ 
++			const streaks = await getStreaks(g.get("season"));
++
++			const playerRow = await idb.cache.players.get(inputs.pid ?? -1);
++
+ 			return {
+ 				...topStuff,
+ 				events,
+ 				feats,
+ 				leaders,
+ 				ratings: RATINGS,
++				streak: streaks.get(inputs.pid ?? -1),
++				// Drafted rookies keep their college stats for good. Players who were already in the league when it started don't get them.
++				collegeStats:
++					playerRow && playerRow.draft.year >= g.get("startingSeason")
++						? (playerRow.collegeStats ?? [])
++						: [],
+ 			};
+ 		}
+ 	},
+diff -ruN old/src/worker/views/roster.ts new/src/worker/views/roster.ts
+--- old/src/worker/views/roster.ts	2026-12-16 23:20:29.834521595 +0000
++++ new/src/worker/views/roster.ts	2026-12-16 23:20:29.831493546 +0000
+@@ -1,3 +1,4 @@
++import { getStreaks } from "../core/player/streak.ts";
+ import { PHASE, POSITIONS } from "../../common/constants.ts";
+ import { finances, player, season, team } from "../core/index.ts";
+ import { idb } from "../db/index.ts";
+@@ -370,6 +371,11 @@
+ 				awards: p.awards.filter((award) => award.season === inputs.season),
+ 			}));
+ 
++			const streaks =
++				inputs.season === g.get("season")
++					? await getStreaks(inputs.season)
++					: new Map<number, "hot" | "cold">();
++
+ 			return {
+ 				editable,
+ 				maxRosterSize: g.get("maxRosterSize"),
+@@ -379,7 +385,10 @@
+ 				payroll,
+ 				playoffs: inputs.playoffs,
+ 				playoffsByConf,
+-				players: addFirstNameShort(playersWithSeasonAwards),
++				players: addFirstNameShort(playersWithSeasonAwards).map((p) => ({
++					...p,
++					streak: streaks.get(p.pid),
++				})),
+ 				season: inputs.season,
+ 				showSpectatorWarning:
+ 					inputs.season === g.get("season") &&
+diff -ruN old/src/worker/views/schedule.ts new/src/worker/views/schedule.ts
+--- old/src/worker/views/schedule.ts	2026-12-16 23:20:29.842158554 +0000
++++ new/src/worker/views/schedule.ts	2026-12-16 23:20:29.839487893 +0000
+@@ -190,15 +190,17 @@
+ 
+ 	const upcoming: {
+ 		finals?: boolean;
++		nationalTv?: "TNF" | "FNF" | "SNF" | "MNF";
+ 		forceWin?: number | "tie";
+ 		gid: number;
+ 		season: number;
+ 		teams: [ReturnType<typeof getTeam>, ReturnType<typeof getTeam>];
+ 	}[] = filteredSchedule.map(
+-		({ awayTid, day, finals, forceWin, gid, homeTid }) => {
++		({ awayTid, day, finals, forceWin, gid, homeTid, nationalTv }) => {
+ 			return {
+ 				finals,
+ 				forceWin,
++				nationalTv,
+ 				gid,
+ 				season: g.get("season"),
+ 				teams: [getTeam(homeTid, day), getTeam(awayTid, day)],
+diff -ruN old/src/worker/views/settings.ts new/src/worker/views/settings.ts
+--- old/src/worker/views/settings.ts	2026-12-16 23:20:29.850821348 +0000
++++ new/src/worker/views/settings.ts	2026-12-16 23:20:29.848188106 +0000
+@@ -39,6 +39,12 @@
+ 	"sonRate",
+ 	"forceRetireAge",
+ 	"forceRetireSeasons",
++	"unretireChance",
++	"unretireMinAge",
++	"unretireMaxAge",
++	"nationalTvThursday",
++	"benchLeadPoints",
++	"leagueMeetings",
+ 	"salaryCapType",
+ 	"numGamesPlayoffSeries",
+ 	"numPlayoffByes",
